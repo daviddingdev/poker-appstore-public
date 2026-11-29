@@ -3,23 +3,29 @@
 // heuristics (clearly labeled), good enough to build live intuition.
 (function (g) {
   'use strict';
+  // Every sentence the postflop drills show is built here, so it goes through the app's tr/trn/trm
+  // (i18n/README.md). Node tests require this file without i18n.js: then it is English as written.
+  // Words the logic reads (made, category, tier, the actions) stay English data; only text is translated.
+  var tr = (typeof window !== 'undefined' && window.tr) || function (s, v) { return v ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in v ? v[k] : m; }) : s; };
+  var trn = (typeof window !== 'undefined' && window.trn) || function (a, b, n, v) { var o = { n: n }; for (var k in v) o[k] = v[k]; return tr(Number(n) === 1 ? a : b, o); };
+  var trm = (typeof window !== 'undefined' && window.trm) || function (s) { return s; };
   var RANKS = '23456789TJQKA';
   function val(ch) { return RANKS.indexOf(ch) + 2; }            // '2'->2 ... 'A'->14
   function parse(c) { return { r: val(c[0]), s: c[1] }; }
   function rname(v) { return ({ 14: 'A', 13: 'K', 12: 'Q', 11: 'J', 10: 'T' })[v] || String(v); }
-  function aRank(r) { return (/^[8A]/.test(r) ? 'an ' : 'a ') + r; }   // an 8, an A
 
   // ---- exact pot-odds ----
   function requiredEquity(bet, pot) { return bet / (pot + 2 * bet); }   // call B into pot P
 
   // draw -> equity to improve (1 card = turn->river, 2 cards = flop->river)
+  // `name` is display text ("you have a flush draw"), translated each time it is read.
   var DRAWS = {
-    gut: { outs: 4, one: 0.087, two: 0.165, name: 'gutshot' },
-    overs: { outs: 6, one: 0.13, two: 0.24, name: 'two overcards' },
-    oesd: { outs: 8, one: 0.174, two: 0.315, name: 'open-ender' },
-    flush: { outs: 9, one: 0.196, two: 0.35, name: 'flush draw' },
-    fgut: { outs: 12, one: 0.26, two: 0.45, name: 'flush draw + gutshot' },
-    foesd: { outs: 15, one: 0.326, two: 0.54, name: 'flush draw + open-ender' }
+    gut: { outs: 4, one: 0.087, two: 0.165, get name() { return tr('gutshot'); } },        // i18n: a straight draw needing one inside card (4 outs)
+    overs: { outs: 6, one: 0.13, two: 0.24, get name() { return tr('two overcards'); } },  // i18n: two hole cards higher than every board card
+    oesd: { outs: 8, one: 0.174, two: 0.315, get name() { return tr('open-ender'); } },    // i18n: an open-ended straight draw (8 outs)
+    flush: { outs: 9, one: 0.196, two: 0.35, get name() { return tr('flush draw'); } },   // i18n: four cards of one suit, needing a fifth (9 outs)
+    fgut: { outs: 12, one: 0.26, two: 0.45, get name() { return tr('flush draw + gutshot'); } },   // i18n: both draws at once (12 outs)
+    foesd: { outs: 15, one: 0.326, two: 0.54, get name() { return tr('flush draw + open-ender'); } }   // i18n: both draws at once (15 outs)
   };
 
   // ---- straight draws from a set of present ranks (with wheel) ----
@@ -110,19 +116,23 @@
       var fHole = hole.filter(function (c) { return c.s === flushSuit; }).map(function (c) { return c.r; });
       sfMade = straightInfo(new Set(fAll), new Set(fHole)).made;
     }
-    var made = null, strong = false, fine = null;             // fine = precise display name
-    if (flush || str.made) { made = sfMade ? 'straight flush' : flush ? 'flush' : 'straight'; strong = true; }
+    // made = the hand class, English data (MONSTER_MADE keys, ctx.made): marked here, translated where shown.
+    // fine = precise display name, display only, so translated as it is set.
+    var made = null, strong = false, fine = null;
+    // i18n: hand classes (poker), shown in a hand's label and in brackets in a drill's explanation
+    if (flush || str.made) { made = sfMade ? trm('straight flush') : flush ? trm('flush') : trm('straight'); strong = true; }
     else if (holeTrips || (isPocket && br.indexOf(hr[0]) >= 0)) {
-      made = 'set/trips'; strong = true;
-      fine = isPocket ? (hr[0] === top ? 'top set' : 'set') : 'trips';
+      made = trm('set/trips'); strong = true;   // i18n: hand class: three of a kind, from a pocket pair (set) or one hole card (trips)
+      // i18n: three of a kind: "top set" = a pocket pair matching the highest board card, "set" = a pocket pair matching a board card, "trips" = one hole card matching a board pair
+      fine = isPocket ? (hr[0] === top ? tr('top set') : tr('set')) : tr('trips');
     }
-    else if (!isPocket && distinctPaired.length === 2) { made = 'two pair'; strong = true; }
-    else if (isPocket) { made = hr[0] > top ? 'overpair' : 'underpair'; strong = hr[0] > top; }
+    else if (!isPocket && distinctPaired.length === 2) { made = trm('two pair'); strong = true; }   // i18n: hand class: two hole cards each pairing a board card
+    else if (isPocket) { made = hr[0] > top ? trm('overpair') : trm('underpair'); strong = hr[0] > top; }   // i18n: a pocket pair above / below the board's top card
     else if (pairedBoard.length === 1) {
       var pr = pairedBoard[0];
-      made = pr === top ? 'top pair' : pr === bot ? 'bottom pair' : 'middle pair';
+      made = pr === top ? trm('top pair') : pr === bot ? trm('bottom pair') : trm('middle pair');   // i18n: hand classes: a hole card pairs the highest / lowest / middle board card
       strong = pr === top;
-      if (pr === top) fine = 'top pair, ' + rname(hr[0] === pr ? hr[1] : hr[0]) + ' kicker';
+      if (pr === top) fine = tr('top pair, {rank} kicker', { rank: rname(hr[0] === pr ? hr[1] : hr[0]) });   // i18n: {rank} is a card rank (A, K, Q, J, T, 9…): the other hole card
     }
     var overcards = !made ? hr.filter(function (r) { return r > top; }).length : 0;
 
@@ -142,7 +152,7 @@
     // higher flush continues). David's TsTc-on-AsKsQs+5s catch, 2026-06-16.
     var nutFlush = true, flushHigher = 0;
     if (sfMade) {
-      fine = 'straight flush';
+      fine = tr('straight flush');
     }
     else if (!flush && str.made && maxSuit >= 4 && !holeInFlush) {
       // A bare straight on a 4-flush board hero isn't in: any flush beats it. Without
@@ -155,17 +165,23 @@
       var bf = board.filter(function (c) { return c.s === flushSuit; }).map(function (c) { return c.r; });
       for (var fr = heroTop + 1; fr <= 14; fr++) if (bf.indexOf(fr) < 0 && hf.indexOf(fr) < 0) flushHigher++;
       nutFlush = flushHigher === 0;
-      fine = flushHigher === 0 ? 'nut flush' : flushHigher === 1 ? '2nd-nut flush' : 'flush (not nut)';
+      // i18n: flush strength: the best possible flush / the second best / a flush that is not the best
+      fine = flushHigher === 0 ? tr('nut flush') : flushHigher === 1 ? tr('2nd-nut flush') : tr('flush (not nut)');
     }
     var boardTrips = br[0] === br[1] && br[1] === br[2];
+    // The hand's label: display text, its parts joined by " + " ("top pair, Q kicker + flush draw").
     var parts = [];
-    if (made) parts.push(fine || made);
-    if (!made && overcards) parts.push(overcards + ' overcard' + (overcards > 1 ? 's' : ''));
-    if (!flush) { if (flushDraw) parts.push('flush draw'); else if (bdFlush && !boardTrips) parts.push('backdoor flush'); }   // made flush already in `fine`
-    if (!str.made && !flush) { if (str.oesd) parts.push('open-ender'); else if (str.gut) parts.push('gutshot'); }   // a gutshot is irrelevant with a made flush
-    if (!parts.length) parts.push('no pair');
-    if (boardTrips) parts.unshift('board trips');           // 333: everyone has trips, kickers play
-    else if (boardPaired && !made) parts.push('(paired board)');
+    if (made) parts.push(fine || tr(made));
+    if (!made && overcards) parts.push(trn('{n} overcard', '{n} overcards', overcards));   // i18n: hole cards higher than every board card
+    // A made flush is already in `fine`; a gutshot is irrelevant with one.
+    // i18n: hand-label parts: four of a suit (flush draw) / three of a suit with two cards to come (backdoor flush)
+    if (!flush) { if (flushDraw) parts.push(tr('flush draw')); else if (bdFlush && !boardTrips) parts.push(tr('backdoor flush')); }
+    if (!str.made && !flush) { if (str.oesd) parts.push(tr('open-ender')); else if (str.gut) parts.push(tr('gutshot')); }   // i18n: hand-label parts: straight draws
+    if (!parts.length) parts.push(tr('no pair'));   // i18n: a hand label: nothing made, nothing drawing
+    // 333: everyone has trips, kickers play
+    // i18n: leads a hand label: the board itself shows three of a kind
+    if (boardTrips) parts.unshift(tr('board trips'));
+    else if (boardPaired && !made) parts.push(tr('(paired board)'));   // i18n: added to a hand label: the board has a pair
 
     return { category: cat, made: made, strong: strong, flush: flush, flushDraw: flushDraw, nutFlush: nutFlush, flushHigher: flushHigher, str: str, overcards: overcards, label: parts.join(' + ') };
   }
@@ -226,12 +242,18 @@
   // continue-vs-a-bet (call+raise mass) — conditions a range on "they called the flop bet"
   var CONT_FREQ = { value: 0.95, draw: 0.88, medium: 0.70, overs: 0.35, airdraw: 0.38, air: 0.10 };
 
+  // The answer buttons: `act` is the grading value, `label` the button's text (translated when a
+  // decision hands the options out, nodeOpts).
   var NODE_OPTS = {
-    ipCheck: [{ label: 'Check back', act: 'check' }, { label: 'Bet', act: 'bet' }],
-    ipBet: [{ label: 'Fold', act: 'fold' }, { label: 'Call', act: 'call' }, { label: 'Raise', act: 'raise' }],
-    oopFirst: [{ label: 'Check', act: 'check' }, { label: 'Bet', act: 'bet' }],
-    oopBet: [{ label: 'Fold', act: 'fold' }, { label: 'Call', act: 'call' }, { label: 'Check-raise', act: 'raise' }]
+    ipCheck: [{ label: trm('Check back'), act: 'check' }, { label: trm('Bet'), act: 'bet' }],   // i18n: poker action buttons (verbs): check when you could bet last / bet
+    ipBet: [{ label: trm('Fold'), act: 'fold' }, { label: trm('Call'), act: 'call' }, { label: trm('Raise'), act: 'raise' }],   // i18n: poker action buttons (verbs)
+    oopFirst: [{ label: trm('Check'), act: 'check' }, { label: trm('Bet'), act: 'bet' }],   // i18n: poker action buttons (verbs)
+    oopBet: [{ label: trm('Fold'), act: 'fold' }, { label: trm('Call'), act: 'call' }, { label: trm('Check-raise'), act: 'raise' }]   // i18n: poker action buttons (verbs); check-raise = check, then raise their bet
   };
+  function nodeOpts(node) {
+    var o = NODE_OPTS[node];
+    return o && o.map(function (x) { return { label: tr(x.label), act: x.act }; });
+  }
 
   // Equity-driven flop decision. ctx:
   //   eq    — hero equity vs villain's (conditioned) range, 0..1
@@ -254,30 +276,37 @@
   // CHECK to induce a bluff / get to showdown, because betting it folds out
   // worse and is only called by better; facing a bet is a pure equity-vs-price
   // bluff-catch (raise only with the near-nuts). eq here = showdown win%.
+  // Every explanation opens with its numbers, {stats} ("Showdown equity ≈ 72% · price 25%"), then
+  // " — " and the reason. The numbers are their own short phrases, joined by " · ".
   function riverDecide(ctx, node) {
     var eq = ctx.eq, price = ctx.price, edge = ctx.edge;
-    var eqTxt = 'Showdown equity ≈ <b>' + Math.round(eq * 100) + '%</b>';
-    var ideal, ok, why;
+    var eqTxt = tr('Showdown equity ≈ <b>{pct}%</b>', { pct: Math.round(eq * 100) });   // i18n: how often your hand wins if it goes to showdown
+    var ideal, ok, why, stats;
     if (price != null) {                                   // facing a river bet = bluff-catch
-      var priceTxt = ' · price <b>' + Math.round(price * 100) + '%</b>', gap = gapPts(eq, price);
-      if (eq >= 0.82) { var nuts = eq >= 0.97; ideal = 'raise'; ok = ['raise', 'call']; why = eqTxt + priceTxt + (nuts ? ' — you have <b>the nuts</b>: raise for <b>maximum value</b>. Finished board, nothing to protect — so polarize hard: raise big and charge their whole bluff-and-second-best range. (Flatting to trap is fine, but the value is in the raise.)' : ' — you have the near-nuts: raise for value (no draws left to protect against, so it’s purely value). Calling to trap is fine.'); }
-      else if (gap > CLOSE) { ideal = 'call'; ok = ['call']; why = eqTxt + priceTxt + ' — your hand beats enough of their value-and-bluffs to call. No raise: no worse hand would call a raise, and there is nothing to protect against on a finished board.'; }
-      else if (gap >= -CLOSE) { ideal = gap >= 0 ? 'call' : 'fold'; ok = ['call', 'fold']; why = eqTxt + priceTxt + ' — right at the price. The read decides: call vs a player who over-bluffs rivers, fold vs one who only value-bets.'; }
-      else { ideal = 'fold'; ok = ['fold']; if (edge === 'big') ok.push('raise'); why = eqTxt + priceTxt + ' — you don’t beat enough of their betting range to call.' + (edge === 'big' ? ' On a board this favorable a bluff-RAISE (turning your air into a bluff) is a read-based alternative — but the default is fold.' : ' Give it up.'); }
+      // i18n: follows the equity readout after " · ": the share of the pot you must win for a call to pay
+      stats = eqTxt + ' · ' + tr('price <b>{pct}%</b>', { pct: Math.round(price * 100) });
+      var gap = gapPts(eq, price);
+      // i18n: {stats} is the equity and price readout ("Showdown equity ≈ 90% · price 25%"); the rest is why this answer
+      if (eq >= 0.82) { var nuts = eq >= 0.97; ideal = 'raise'; ok = ['raise', 'call']; why = nuts ? tr('{stats} — you have <b>the nuts</b>: raise for <b>maximum value</b>. Finished board, nothing to protect — so polarize hard: raise big and charge their whole bluff-and-second-best range. (Flatting to trap is fine, but the value is in the raise.)', { stats: stats }) : tr('{stats} — you have the near-nuts: raise for value (no draws left to protect against, so it’s purely value). Calling to trap is fine.', { stats: stats }); }
+      else if (gap > CLOSE) { ideal = 'call'; ok = ['call']; why = tr('{stats} — your hand beats enough of their value-and-bluffs to call. No raise: no worse hand would call a raise, and there is nothing to protect against on a finished board.', { stats: stats }); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+      else if (gap >= -CLOSE) { ideal = gap >= 0 ? 'call' : 'fold'; ok = ['call', 'fold']; why = tr('{stats} — right at the price. The read decides: call vs a player who over-bluffs rivers, fold vs one who only value-bets.', { stats: stats }); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+      else { ideal = 'fold'; ok = ['fold']; if (edge === 'big') ok.push('raise'); why = tr('{stats} — you don’t beat enough of their betting range to call.', { stats: stats }) + ' ' + (edge === 'big' ? tr('On a board this favorable a bluff-RAISE (turning your air into a bluff) is a read-based alternative — but the default is fold.') : tr('Give it up.')); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
     } else {                                               // checked to / first to act on the river
       // VALUE is judged vs the CALLING range (what calls a bet), not the whole
       // range. High showdown eq built on busted draws is not value — betting folds
       // those out, only better calls. eqCall = eq vs the made-hand calling range.
       var eqC = ctx.eqCall != null ? ctx.eqCall : eq;
-      var callTxt = ctx.eqCall != null ? ' · vs the calling range <b>' + Math.round(eqC * 100) + '%</b>' : '';
+      // i18n: follows the equity readout after " · ": your equity against only the hands that would call a bet
+      stats = eqTxt + (ctx.eqCall != null ? ' · ' + tr('vs the calling range <b>{pct}%</b>', { pct: Math.round(eqC * 100) }) : '');
       // The bands are cut on the printed numbers, as chapter 7's river map states them (60+ value,
       // 48–60 thin, 50+ check back, 30–50 catch bluffs): "vs the calling range 60%" read thin value
       // in five spots and value in eight (STUDY-3).
       var eqP = Math.round(eq * 100), eqCP = Math.round(eqC * 100);
-      if (eqCP >= 60) { ideal = 'bet'; ok = ['bet', 'check']; why = eqTxt + callTxt + ' — value: worse made hands still call, so bet to get called by worse. Size it so their bluff-catchers can pay.'; }
-      else if (eqCP >= 48) { ideal = (node === 'ipCheck' || node === 'ipBet') ? 'bet' : 'check'; ok = ['bet', 'check']; why = eqTxt + callTxt + ' — thin value: a small bet still picks off a few worse pairs, but it’s close — check back if they only call with better.'; }
-      else if (eqP >= 50) { ideal = 'check'; ok = ['check', 'bet']; why = eqTxt + callTxt + ' — <b>check back / take it to showdown.</b> You’re ahead at showdown (you beat the busted draws), but no WORSE hand calls a bet after they’ve called two streets — betting only folds out what you beat and gets called by what beats you. Bet nothing; win at showdown.'; }
-      else if (eqP >= 30) { ideal = 'check'; ok = ['check', 'bet']; why = eqTxt + ' — <b>bluff-catcher: check to induce.</b> You beat their bluffs but lose to their value — betting folds out worse and is only called (or raised) by better. Check, and call a bet you’re priced into.'; }
+      // i18n: {stats} is the equity readout ("Showdown equity ≈ 62% · vs the calling range 55%"); the rest is why this answer
+      if (eqCP >= 60) { ideal = 'bet'; ok = ['bet', 'check']; why = tr('{stats} — value: worse made hands still call, so bet to get called by worse. Size it so their bluff-catchers can pay.', { stats: stats }); }
+      else if (eqCP >= 48) { ideal = (node === 'ipCheck' || node === 'ipBet') ? 'bet' : 'check'; ok = ['bet', 'check']; why = tr('{stats} — thin value: a small bet still picks off a few worse pairs, but it’s close — check back if they only call with better.', { stats: stats }); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+      else if (eqP >= 50) { ideal = 'check'; ok = ['check', 'bet']; why = tr('{stats} — <b>check back / take it to showdown.</b> You’re ahead at showdown (you beat the busted draws), but no WORSE hand calls a bet after they’ve called two streets — betting only folds out what you beat and gets called by what beats you. Bet nothing; win at showdown.', { stats: stats }); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+      else if (eqP >= 30) { ideal = 'check'; ok = ['check', 'bet']; why = tr('{stats} — <b>bluff-catcher: check to induce.</b> You beat their bluffs but lose to their value — betting folds out worse and is only called (or raised) by better. Check, and call a bet you’re priced into.', { stats: eqTxt }); }   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       else {   // under 30% printed: no showdown value — bluff IFF there's real fold equity (capped range), else give up
         var fe = ctx.foldEq != null ? ctx.foldEq : 0, beB = 0.40;   // ~⅔-pot bluff breaks even at ~40% folds
         // Bluffing wants a margin over break-even (the fold estimate is rough, and a bet can be raised),
@@ -285,30 +314,36 @@
         // band is cut on the printed percentage, so the sentence never says "only 43% … needs 40%"
         // (the Mac's a5dab85, item 3).
         var feP = Math.round(fe * 100), beP = Math.round(beB * 100);
-        if (fe >= 0.50) { ideal = 'bet'; ok = ['bet', 'check']; why = eqTxt + ' — <b>bluff</b>: no showdown value, but the villain’s line is <b>capped</b> — about <b>' + feP + '%</b> of their range folds to a bet (a ⅔-pot bluff needs ~' + beP + '%). Fold equity is real → betting is +EV. <b>But never bluff a station</b> — give up vs a player who won’t fold.'; }
-        else if (feP >= beP) { ideal = 'check'; ok = ['check', 'bet']; why = eqTxt + ' — no showdown value, and about <b>' + feP + '%</b> of their range folds, against the ~' + beP + '% a ⅔-pot bluff needs just to break even. A bluff’s margin is too thin to count on, so it’s close: checking gives up little, and a bluff pays only against a player who folds too much.'; }
-        else { ideal = 'check'; ok = ['check', 'bet']; why = eqTxt + ' — no showdown value, and only ~<b>' + feP + '%</b> of their range folds (a bluff needs ~' + beP + '%) — not enough fold equity, so a bluff just donates. <b>Give up and check.</b>'; }
+        // i18n: {fold} is the % of their range that folds to a bet, {need} the % a ⅔-pot bluff needs to break even
+        if (fe >= 0.50) { ideal = 'bet'; ok = ['bet', 'check']; why = tr('{stats} — <b>bluff</b>: no showdown value, but the villain’s line is <b>capped</b> — about <b>{fold}%</b> of their range folds to a bet (a ⅔-pot bluff needs ~{need}%). Fold equity is real → betting is +EV. <b>But never bluff a station</b> — give up vs a player who won’t fold.', { stats: eqTxt, fold: feP, need: beP }); }
+        // i18n: {fold} is the % of their range that folds to a bet, {need} the % a ⅔-pot bluff needs to break even
+        else if (feP >= beP) { ideal = 'check'; ok = ['check', 'bet']; why = tr('{stats} — no showdown value, and about <b>{fold}%</b> of their range folds, against the ~{need}% a ⅔-pot bluff needs just to break even. A bluff’s margin is too thin to count on, so it’s close: checking gives up little, and a bluff pays only against a player who folds too much.', { stats: eqTxt, fold: feP, need: beP }); }
+        // i18n: {fold} is the % of their range that folds to a bet, {need} the % a bluff needs to break even
+        else { ideal = 'check'; ok = ['check', 'bet']; why = tr('{stats} — no showdown value, and only ~<b>{fold}%</b> of their range folds (a bluff needs ~{need}%) — not enough fold equity, so a bluff just donates. <b>Give up and check.</b>', { stats: eqTxt, fold: feP, need: beP }); }
       }
     }
-    return { ideal: ideal, ok: ok, why: why, options: NODE_OPTS[node] };
+    return { ideal: ideal, ok: ok, why: why, options: nodeOpts(node) };
   }
   function flopDecide(node, ctx) {
     if (ctx.street === 'river') return riverDecide(ctx, node);
     var eq = ctx.eq, price = ctx.price, cat = ctx.cat, edge = ctx.edge;
-    var eqTxt = 'Equity vs ' + (ctx.multiway >= 2 ? 'the field' : 'their range') + ' ≈ <b>' + Math.round(eq * 100) + '%</b>';
+    // i18n: your hand's equity against their likely hands; "the field" = every opponent still in a multiway pot
+    var eqTxt = ctx.multiway >= 2 ? tr('Equity vs the field ≈ <b>{pct}%</b>', { pct: Math.round(eq * 100) }) : tr('Equity vs their range ≈ <b>{pct}%</b>', { pct: Math.round(eq * 100) });
     var ideal, ok, why;
     if (price != null) {                                   // facing a bet
-      var priceTxt = ' · price <b>' + Math.round(price * 100) + '%</b>', gap = gapPts(eq, price);
+      // i18n: follows the equity readout after " · ": the share of the pot you must win for a call to pay
+      var stats = eqTxt + ' · ' + tr('price <b>{pct}%</b>', { pct: Math.round(price * 100) }), gap = gapPts(eq, price);
       if (eq >= 0.60) {
         var nutMonster = ctx.nutFlush !== false;
         var bigMade = MONSTER_MADE[ctx.made] || ctx.made === 'overpair';
         var stackOff = bigMade && nutMonster;
         ideal = stackOff ? 'raise' : 'call'; ok = stackOff ? ['raise', 'call'] : ['call', 'raise'];
-        why = eqTxt + priceTxt + (stackOff
-          ? ' — you’re way ahead: raise for value (calling to trap is fine).'
+        why = stackOff
+          // i18n: {stats} is the equity and price readout ("Equity vs their range ≈ 72% · price 25%"); the rest is why this answer
+          ? tr('{stats} — you’re way ahead: raise for value (calling to trap is fine).', { stats: stats })
           : (bigMade && !nutMonster)
-            ? ' — a flush, but NOT the nuts on a flush board: <b>call, don’t raise</b>. Raising folds out every worse hand (they fear the flush) and only a HIGHER flush continues — you’d fold out what you beat and isolate vs what beats you. Trap and bluff-catch instead.'
-            : ' — way ahead of their BETTING range, but one pair raised into action folds the worse hands that were paying and answers only to the re-raise tail: call-dominant, raise sparingly for protection.');
+            ? tr('{stats} — a flush, but NOT the nuts on a flush board: <b>call, don’t raise</b>. Raising folds out every worse hand (they fear the flush) and only a HIGHER flush continues — you’d fold out what you beat and isolate vs what beats you. Trap and bluff-catch instead.', { stats: stats })   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+            : tr('{stats} — way ahead of their BETTING range, but one pair raised into action folds the worse hands that were paying and answers only to the re-raise tail: call-dominant, raise sparingly for protection.', { stats: stats });   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (gap > CLOSE) {
         ideal = 'call'; ok = ['call'];
         // A draw can raise as a semi-bluff. A made hand on a wet board can raise too, but that is
@@ -317,55 +352,61 @@
         // "Raising as a semi-bluff also works" on 56 made hands, a 5-high flush among them (STUDY-6).
         var protect = cat === 'value' && ctx.wet && ctx.nutFlush !== false;
         if (cat === 'draw' || protect) ok.push('raise');
-        why = eqTxt + priceTxt + ' — clear continue.' + (cat === 'draw' ? ' Raising as a semi-bluff also works with this much equity.' : protect ? ' A raise for protection also works on this wet board.' : '');
+        why = tr('{stats} — clear continue.', { stats: stats }) + (cat === 'draw' ? ' ' + tr('Raising as a semi-bluff also works with this much equity.') : protect ? ' ' + tr('A raise for protection also works on this wet board.') : '');   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (gap >= -CLOSE) {
         ideal = gap >= 0 ? 'call' : 'fold'; ok = ['call', 'fold'];
-        why = eqTxt + priceTxt + ' — right at the price: close either way. Implied odds and reads break the tie.';
+        why = tr('{stats} — right at the price: close either way. Implied odds and reads break the tie.', { stats: stats });   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else {
         ideal = 'fold'; ok = ['fold'];
         if (edge === 'big' && (cat === 'air' || cat === 'airdraw')) ok.push('raise');
-        why = eqTxt + priceTxt + ' — you’re not getting the price.' +
-          (ok.indexOf('raise') > 0 ? ' Their bet is out of line on a board that favors you, so a bluff-raise is a fine alternative to folding.' : ' Give it up.');
+        why = tr('{stats} — you’re not getting the price.', { stats: stats }) + ' ' +   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+          (ok.indexOf('raise') > 0 ? tr('Their bet is out of line on a board that favors you, so a bluff-raise is a fine alternative to folding.') : tr('Give it up.'));
       }
     } else {                                               // no bet to face: bet or check
+      // i18n: {stats} is the equity readout ("Equity vs their range ≈ 64%"); the rest is why this answer
+      var st = { stats: eqTxt };
       if (eq >= 0.62) {
         ideal = 'bet'; ok = ctx.wet ? ['bet'] : ['bet', 'check'];
         var strong = cat === 'value';
-        if (ctx.tier === 'monster') why = eqTxt + (ctx.wet
-          ? ' — smashed it: bet big, every draw out there pays to chase.'
-          : ' — smashed it: the question is how three streets of value go in, not whether to bet. Start small to keep worse hands aboard.');
-        else if (strong && ctx.wet) why = eqTxt + ' — bet big for value and protection; this texture gives free cards real teeth.';
-        else if (strong) why = eqTxt + ' — bet for value; worse pairs and draws pay you off. (Trapping a dry board occasionally is fine.)';
-        else why = eqTxt + ' — thin value / protection bet: you’re ahead of their range but vulnerable' +
-          (ctx.made ? ' (' + ctx.made + ')' : '') + ' — betting denies overcards their equity. Checking back for pot control is also fine.';
+        if (ctx.tier === 'monster') why = ctx.wet
+          ? tr('{stats} — smashed it: bet big, every draw out there pays to chase.', st)   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+          : tr('{stats} — smashed it: the question is how three streets of value go in, not whether to bet. Start small to keep worse hands aboard.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+        else if (strong && ctx.wet) why = tr('{stats} — bet big for value and protection; this texture gives free cards real teeth.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+        else if (strong) why = tr('{stats} — bet for value; worse pairs and draws pay you off. (Trapping a dry board occasionally is fine.)', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+        // i18n: {hand} is the hand class, e.g. "middle pair"
+        else why = ctx.made ? tr('{stats} — thin value / protection bet: you’re ahead of their range but vulnerable ({hand}) — betting denies overcards their equity. Checking back for pot control is also fine.', { stats: eqTxt, hand: tr(ctx.made) })
+          : tr('{stats} — thin value / protection bet: you’re ahead of their range but vulnerable — betting denies overcards their equity. Checking back for pot control is also fine.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (cat === 'draw') {
         ideal = 'bet'; ok = ['bet', 'check'];
-        why = eqTxt + ' — semi-bluff: fold equity now plus the draw when called.';
+        why = tr('{stats} — semi-bluff: fold equity now plus the draw when called.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (eq >= 0.45) {
         ideal = (ctx.pos === 'ip' && edge !== 'low') ? 'bet' : 'check';
         ok = ['bet', 'check'];
-        why = eqTxt + ' — medium strength: ' + (ideal === 'bet' ? 'a small bet takes the pot or builds it cheaply.' : 'check to control the pot and protect your checking range.');
+        why = ideal === 'bet' ? tr('{stats} — medium strength: a small bet takes the pot or builds it cheaply.', st) : tr('{stats} — medium strength: check to control the pot and protect your checking range.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (edge === 'big') {
         ideal = 'bet'; ok = ['bet', 'check'];
-        why = eqTxt + ' — weak hand but the board smashes your range: ' +
-          (ctx.wet ? 'a stab here has to be bigger (wet texture), so it needs the fold to happen now.' : 'a small range-pressure bet prints.');
+        why = ctx.wet ? tr('{stats} — weak hand but the board smashes your range: a stab here has to be bigger (wet texture), so it needs the fold to happen now.', st)   // i18n: {stats} is the numbers readout (equity, price); the reason follows
+          : tr('{stats} — weak hand but the board smashes your range: a small range-pressure bet prints.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else if (edge === 'low') {
         ideal = 'check'; ok = ['check'];
-        why = eqTxt + ' — weak hand on their board: betting just burns chips.';
+        why = tr('{stats} — weak hand on their board: betting just burns chips.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       } else {
         ideal = 'check'; ok = ['check', 'bet'];
-        why = eqTxt + ' — not enough equity or fold equity to commit; checking is the default.';
+        why = tr('{stats} — not enough equity or fold equity to commit; checking is the default.', st);   // i18n: {stats} is the numbers readout (equity, price); the reason follows
       }
       // MULTIWAY: fold equity is multiplicative — bluffing collapses. C-bet
       // value-heavy; weak/medium hands check (someone holds a piece of the board).
       if (ctx.multiway >= 2) {
-        var nway = ctx.multiway + 1;        // total players in the pot
-        if (cat === 'value') why = eqTxt + ' — <b>' + nway + '-way</b>: this is value, so bet — multiway you bet your STRONG hands and protect, just skip the thin stuff.';
-        else if (cat === 'draw') { ok = ['check', 'bet']; why = eqTxt + ' — <b>' + nway + '-way</b>: a draw still has equity, but semi-bluff far less — you need everyone to fold. Often just check and realize.'; }
-        else if (ideal === 'bet') { ideal = 'check'; if (ok.indexOf('check') < 0) ok.unshift('check'); ok = ['check']; why = eqTxt + ' — <b>' + nway + '-way</b>: a bet has no fold equity (someone holds a piece of almost any flop), and you’re not value → <b>check</b>. The heads-up range-bet is a multiway leak.'; }
+        var nw = { stats: eqTxt, players: ctx.multiway + 1 };        // total players in the pot
+        // i18n: {players} is how many players are in the pot (3 or more): "3-way"
+        if (cat === 'value') why = tr('{stats} — <b>{players}-way</b>: this is value, so bet — multiway you bet your STRONG hands and protect, just skip the thin stuff.', nw);
+        // i18n: {players} is how many players are in the pot (3 or more): "3-way"
+        else if (cat === 'draw') { ok = ['check', 'bet']; why = tr('{stats} — <b>{players}-way</b>: a draw still has equity, but semi-bluff far less — you need everyone to fold. Often just check and realize.', nw); }
+        // i18n: {players} is how many players are in the pot (3 or more): "3-way"
+        else if (ideal === 'bet') { ideal = 'check'; if (ok.indexOf('check') < 0) ok.unshift('check'); ok = ['check']; why = tr('{stats} — <b>{players}-way</b>: a bet has no fold equity (someone holds a piece of almost any flop), and you’re not value → <b>check</b>. The heads-up range-bet is a multiway leak.', nw); }
       }
     }
-    return { ideal: ideal, ok: ok, why: why, options: NODE_OPTS[node] };
+    return { ideal: ideal, ok: ok, why: why, options: nodeOpts(node) };
   }
 
   // ---- measure a hand+board for the draw generator ----
@@ -734,47 +775,113 @@
   // ---- next-street planning: name your cards BEFORE the chips go in ----
   // Strength-aware: the same card classes get framed by the tier — a monster
   // wants action on the exact cards a one-pair hand brakes on. ctx: { tier }.
+  //
+  // Each planned card is an object, so the plan reads flags, never its own words (a translated
+  // plan must make the same choices): `text` is its list entry ("third ♥ (completes THEIR draws,
+  // you hold none)"), `card` the card alone for other sentences ("when third ♥ lands"), `Card`
+  // the same at the start of a sentence, `heavy` a brake that changes a monster's plan, `over` an
+  // overcard barrel (not a draw hitting). turnPlan still returns the entries as strings (barrel,
+  // brake); the objects ride along as barrelCards / brakeCards for planTree.
+  // The next street inside a sentence: "bet every turn", "check most turns", "unless the river is…".
+  function streetWord(n) { return n === 'river' ? tr('river') : tr('turn'); }      // i18n: the next street (poker), a noun inside a sentence: "bet every turn"
+  function streetsWord(n) { return n === 'river' ? tr('rivers') : tr('turns'); }   // i18n: the next street (poker), plural, inside a sentence: "check most turns"
+  // A card rank with its article ("a 7", "an 8"; English picks a/an by sound, the meaning is the same).
+  // {rank} is one rank or several joined by "/" (7/8/9). cap: at the start of a sentence.
+  function aRank(r, cap) {
+    var v = { rank: r };
+    if (cap) return /^[8A]/.test(r) ? tr('An {rank}', v) : tr('A {rank}', v);   // i18n: a card rank at the start of a sentence: "A 7 + a big bet…"
+    return /^[8A]/.test(r) ? tr('an {rank}', v) : tr('a {rank}', v);           // i18n: a card rank inside a sentence: "when a 7 lands"
+  }
+  function textOf(c) { return c.text; }
   function turnPlan(holeS, boardS, ctx) {
     ctx = ctx || {};
     var cc = cardClasses(holeS, boardS);
     var N = cc.next, tier = ctx.tier || 'strong';
-    var barrel = [], brake = [], third = boardS.length >= 4 ? 'fourth' : 'third';
-    if (cc.fills) barrel.push(cc.fills + ' (fills your straight)');
-    if (cc.mySuit) barrel.push('any ' + cc.mySuit.sym + ' (your flush comes in)');
-    if (cc.theirSuit) brake.push(cc.theirN >= 4 ? 'any ' + cc.theirSuit + ' (four-flush board — you hold none)'
-      : (cc.theirN === 3 ? 'fourth ' : 'third ') + cc.theirSuit + ' (completes THEIR draws, you hold none)');
-    if (cc.overBrake) brake.push(cc.overBrake + ' (overcard to your pair — their range catches up)');
-    if (cc.strComp) brake.push(aRank(cc.strComp) + ' (completes straights for their range)');
-    if (cc.oversTxt) {
-      if (cc.oversImprove) barrel.push(cc.oversTxt + ' (improves you past your pair)');
-      else if (cc.oversHeld) barrel.push(cc.oversTxt + ' (over the board — and you hold ' + cc.oversHeld + ')');
-      else if (cc.oversRange) barrel.push(cc.oversTxt + ' (over the board — hits your raising range)');
+    var street = streetWord(N), streets = streetsWord(N);
+    var bar = [], brk = [], c;
+    // i18n: a planned card, then why in brackets; {card} is a card ("8/9", "any ♠", "a 7", "A/K")
+    if (cc.fills) bar.push({ card: cc.fills, text: tr('{card} (fills your straight)', { card: cc.fills }) });
+    if (cc.mySuit) {
+      c = tr('any {suit}', { suit: cc.mySuit.sym });   // i18n: any card of this suit ({suit} is ♠ ♥ ♦ ♣) on the next street
+      bar.push({ card: c, text: tr('{card} (your flush comes in)', { card: c }) });   // i18n: a planned card, then why in brackets
     }
-    if (cc.mids) brake.push(aRank(cc.mids) + ' (pairs the middle of the board — their calling range holds it)');
-    barrel = barrel.slice(0, 3); brake = brake.slice(0, 2);
+    if (cc.theirSuit) {
+      var su = { suit: cc.theirSuit }, all4 = cc.theirN >= 4, n3 = cc.theirN === 3;
+      // i18n: the next card of this suit ({suit} is ♠ ♥ ♦ ♣): any one / the board's fourth / the board's third
+      c = all4 ? tr('any {suit}', su) : n3 ? tr('fourth {suit}', su) : tr('third {suit}', su);
+      // i18n: the same, at the start of a sentence: "Third ♥ + a big bet is the judgment spot"
+      var C = all4 ? tr('Any {suit}', su) : n3 ? tr('Fourth {suit}', su) : tr('Third {suit}', su);
+      // i18n: a planned card, then why in brackets; THEIR is stressed
+      brk.push({ card: c, Card: C, heavy: true, text: all4 ? tr('{card} (four-flush board — you hold none)', { card: c }) : tr('{card} (completes THEIR draws, you hold none)', { card: c }) });
+    }
+    // i18n: a planned card ({card} is a rank or ranks: "A/Q"), then why in brackets
+    if (cc.overBrake) brk.push({ card: cc.overBrake, Card: cc.overBrake, heavy: true, text: tr('{card} (overcard to your pair — their range catches up)', { card: cc.overBrake }) });
+    if (cc.strComp) {
+      c = aRank(cc.strComp);
+      brk.push({ card: c, Card: aRank(cc.strComp, true), text: tr('{card} (completes straights for their range)', { card: c }) });   // i18n: a planned card, then why in brackets
+    }
+    if (cc.oversTxt) {
+      var ov = cc.oversTxt;   // one or two ranks, "A/K"
+      // i18n: a planned card ({card} is a rank or ranks: "A/K"), then why in brackets
+      if (cc.oversImprove) bar.push({ card: ov, text: tr('{card} (improves you past your pair)', { card: ov }) });
+      // i18n: a planned card ({card}: "A/K"), then why in brackets; {held} is the rank you hold
+      else if (cc.oversHeld) bar.push({ card: ov, over: true, text: tr('{card} (over the board — and you hold {held})', { card: ov, held: cc.oversHeld }) });
+      // i18n: a planned card ({card}: "A/K"), then why in brackets
+      else if (cc.oversRange) bar.push({ card: ov, over: true, text: tr('{card} (over the board — hits your raising range)', { card: ov }) });
+    }
+    if (cc.mids) {
+      c = aRank(cc.mids);
+      brk.push({ card: c, Card: aRank(cc.mids, true), text: tr('{card} (pairs the middle of the board — their calling range holds it)', { card: c }) });   // i18n: a planned card, then why in brackets
+    }
+    bar = bar.slice(0, 3); brk = brk.slice(0, 2);
+    var barrel = bar.map(textOf), brake = brk.map(textOf);
     var text;
     if (tier === 'monster') {
-      text = 'You have this board smashed — the plan is value, not caution: bet every ' + N +
-        (cc.theirSuit && !(cc.theirN >= 4) ? '; if the ' + third + ' ' + cc.theirSuit + ' lands, keep betting but downshift one size' : '') +
-        '. Cards that improve their calling range are good news — they pay you with worse. If you trap instead: one street only, never two.';
+      // A turn board's next suited card can be the board's third of the suit, and this says "fourth" there
+      // (the brake entry says "third"). Kept as it was: the English must not change in this pass.
+      var ex = cc.theirSuit && !(cc.theirN >= 4);
+      // i18n: {street} is the next street ("turn")
+      text = (!ex ? tr('You have this board smashed — the plan is value, not caution: bet every {street}.', { street: street })
+        // i18n: {street} is the next street ("turn"); {suit} is ♠ ♥ ♦ ♣: their flush card arriving
+        : boardS.length >= 4 ? tr('You have this board smashed — the plan is value, not caution: bet every {street}; if the fourth {suit} lands, keep betting but downshift one size.', { street: street, suit: cc.theirSuit })
+          // i18n: {street} is the next street ("turn"); {suit} is ♠ ♥ ♦ ♣: their flush card arriving
+          : tr('You have this board smashed — the plan is value, not caution: bet every {street}; if the third {suit} lands, keep betting but downshift one size.', { street: street, suit: cc.theirSuit })) +
+        ' ' + tr('Cards that improve their calling range are good news — they pay you with worse. If you trap instead: one street only, never two.');
     } else if (tier === 'strong') {
-      text = (barrel.length ? 'Barrel ' + barrel.join('; ') : 'Barrel ' + N + 's that change nothing (low bricks)') +
-        (brake.length ? ' · brake on ' + brake.join('; ') + ' — there you check-call: the hand becomes a bluff-catcher and the price decides, not the escalation' : '') + '.';
+      var bv = { cards: barrel.join('; '), brakes: brake.join('; '), streets: streets };
+      text = barrel.length
+        // i18n: {cards} and {brakes} are lists of planned cards, each with why in brackets, joined by "; "
+        ? (brake.length ? tr('Barrel {cards} · brake on {brakes} — there you check-call: the hand becomes a bluff-catcher and the price decides, not the escalation.', bv) : tr('Barrel {cards}.', bv))
+        // i18n: {streets} is the next street, plural ("turns"); {brakes} a list of planned cards, each with why in brackets
+        : (brake.length ? tr('Barrel {streets} that change nothing (low bricks) · brake on {brakes} — there you check-call: the hand becomes a bluff-catcher and the price decides, not the escalation.', bv) : tr('Barrel {streets} that change nothing (low bricks).', bv));
     } else if (tier === 'draw') {
-      var hits = barrel.filter(function (b) { return b.indexOf('over the board') < 0; });
-      text = 'Semi-bluff plan: when it hits (' + (hits.length ? hits.join('; ') : 'your outs') + ') you switch to value. One barrel on a brick keeps the story; brick twice and shut down — never triple-barrel a busted draw.';
+      var hits = bar.filter(function (b) { return !b.over; }).map(textOf);
+      // i18n: {cards} is a list of the cards that complete your draw, each with why in brackets, joined by "; "
+      text = (hits.length ? tr('Semi-bluff plan: when it hits ({cards}) you switch to value.', { cards: hits.join('; ') }) : tr('Semi-bluff plan: when it hits (your outs) you switch to value.')) +
+        ' ' + tr('One barrel on a brick keeps the story; brick twice and shut down — never triple-barrel a busted draw.');
     } else if (tier === 'marginal') {
-      text = 'This hand wants a showdown, not a big pot: check most ' + N + 's, call fair prices on bricks' +
-        (barrel.length ? ', bet only if you improve (' + barrel[0] + ')' : '') +
-        (brake.length ? ' — and let it go vs big bets when ' + brake[0].split(' (')[0] + ' lands' : '') + '.';
+      var mv = { streets: streets, card: barrel[0], brake: brk.length ? brk[0].card : '' };
+      text = barrel.length
+        // i18n: {streets} is the next street, plural ("turns"); {card} a planned card with why in brackets; {brake} a card alone ("third ♥", "a 9")
+        ? (brake.length ? tr('This hand wants a showdown, not a big pot: check most {streets}, call fair prices on bricks, bet only if you improve ({card}) — and let it go vs big bets when {brake} lands.', mv)
+          : tr('This hand wants a showdown, not a big pot: check most {streets}, call fair prices on bricks, bet only if you improve ({card}).', mv))   // i18n: {streets} is the next street, plural ("turns"), {card} a planned card with why in brackets
+        // i18n: {streets} is the next street, plural ("turns"); {brake} a card alone ("third ♥", "a 9")
+        : (brake.length ? tr('This hand wants a showdown, not a big pot: check most {streets}, call fair prices on bricks — and let it go vs big bets when {brake} lands.', mv)
+          : tr('This hand wants a showdown, not a big pot: check most {streets}, call fair prices on bricks.', mv));   // i18n: {streets} is the next street, plural ("turns")
     } else if (tier === 'semibluff') {
-      text = 'One more barrel max, and only on scare cards: ' + (barrel.length ? barrel.join('; ') : 'an overcard') +
-        '. Give up on ' + (cc.mids ? 'a board-pairing ' + cc.mids + ' (their calling range holds it)' : 'anything that helps their calling range') + '.';
+      // i18n: {cards} is a list of planned cards, each with why in brackets, joined by "; "
+      text = (barrel.length ? tr('One more barrel max, and only on scare cards: {cards}.', { cards: barrel.join('; ') }) : tr('One more barrel max, and only on scare cards: an overcard.')) +
+        // i18n: {rank} is a card rank that would pair the board's middle card
+        ' ' + (cc.mids ? tr('Give up on a board-pairing {rank} (their calling range holds it).', { rank: cc.mids })
+          : tr('Give up on anything that helps their calling range.'));
     } else {
-      text = 'That bet was range pressure — it doesn’t continue. ' +
-        (barrel.length ? 'Fire once more only on ' + barrel[0] + '; otherwise' : 'Unless the ' + N + ' is a perfect scare card,') + ' you’re done with this hand.';
+      text = tr('That bet was range pressure — it doesn’t continue.') + ' ' +
+        // i18n: {card} is a planned card with why in brackets
+        (barrel.length ? tr('Fire once more only on {card}; otherwise you’re done with this hand.', { card: barrel[0] })
+          // i18n: {street} is the next street ("turn")
+          : tr('Unless the {street} is a perfect scare card, you’re done with this hand.', { street: street }));
     }
-    return { tier: tier, next: N, barrel: barrel, brake: brake, text: text };
+    return { tier: tier, next: N, barrel: barrel, brake: brake, text: text, barrelCards: bar, brakeCards: brk };
   }
 
   // What did the TURN CARD do, per the sim-validated card classes? Drives the
@@ -801,47 +908,60 @@
   // ---- the decision tree, one node deep: what each branch commits you to ----
   // Every grade shows not just bet/check but what bet-called, bet-raised and
   // the unchosen branch each mean for THIS hand strength.
-  function capFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  // `when` is a branch label ("Call →"), `what` the branch, starting lower-case after it.
   function planTree(node, ctx, holeS, boardS) {
     var tier = ctx.tier || 'strong';
     var tp = turnPlan(holeS, boardS, ctx);
-    var N = tp.next, lines = [];
+    var street = streetWord(tp.next), streets = streetsWord(tp.next), lines = [];
+    var brake0 = tp.brakeCards[0], barrel0 = tp.barrelCards[0];
     // exception card only for the heavyweight brakes (their flush / catch-up
     // overcard) — theoretical straight gappers don't slow a monster down
-    var heavyBrake = tp.brake.filter(function (b) { return /completes THEIR draws|four-flush|overcard to your pair/.test(b); })[0];
+    var heavyBrake = tp.brakeCards.filter(function (b) { return b.heavy; })[0];
     if (node === 'ipBet' || node === 'oopBet') {           // facing a bet
-      lines.push({ when: 'Call →', what:
-        tier === 'monster' ? ('you’re trapping: the plan is raise this street or the ' + N + ' — flat only vs frequent barrelers' +
-          (heavyBrake ? '. The one card that changes the plan: ' + heavyBrake.split(' (')[0] + ' — re-read there instead of auto-stacking.' : ', and then never fold later.'))
-        : tier === 'strong' ? 'bricks: call again at the right price. ' + (tp.brake.length ? capFirst(tp.brake[0].split(' (')[0]) + ' + a big bet is the judgment spot — one pair is a pure bluff-catcher there.' : 'Scare card + big bet: price and their frequency decide, not fear.')
-        : tier === 'draw' ? 'when it hits (' + (tp.barrel.length ? tp.barrel[0].split(' (')[0] : 'your outs') + '), switch to value. Brick + another barrel = strict price math, no sticky calls.'
-        : tier === 'marginal' ? 'you’re calling to catch bluffs — call bricks at fair prices, fold when the ' + N + ' completes their story AND the sizing turns up.'
+      // i18n: a branch of the plan: what calling their bet commits you to; the text after it starts lower-case
+      lines.push({ when: tr('Call →'), what:
+        // i18n: {street} is the next street ("turn"); {card} a card alone ("third ♥", "A/Q")
+        tier === 'monster' ? (heavyBrake ? tr('you’re trapping: the plan is raise this street or the {street} — flat only vs frequent barrelers. The one card that changes the plan: {card} — re-read there instead of auto-stacking.', { street: street, card: heavyBrake.card })
+          // i18n: {street} is the next street ("turn")
+          : tr('you’re trapping: the plan is raise this street or the {street} — flat only vs frequent barrelers, and then never fold later.', { street: street }))
+        // i18n: bricks = blank cards that change nothing; {card} is a card alone at the start of a sentence ("Third ♥", "A 9")
+        : tier === 'strong' ? tr('bricks: call again at the right price.') + ' ' + (brake0 ? tr('{card} + a big bet is the judgment spot — one pair is a pure bluff-catcher there.', { card: brake0.Card }) : tr('Scare card + big bet: price and their frequency decide, not fear.'))
+        // i18n: {card} is the card that completes your draw ("8/9", "any ♠")
+        : tier === 'draw' ? (barrel0 ? tr('when it hits ({card}), switch to value. Brick + another barrel = strict price math, no sticky calls.', { card: barrel0.card })
+          : tr('when it hits (your outs), switch to value. Brick + another barrel = strict price math, no sticky calls.'))   // i18n: a branch of the plan, after "Call →"; starts lower-case
+        // i18n: {street} is the next street ("turn")
+        : tier === 'marginal' ? tr('you’re calling to catch bluffs — call bricks at fair prices, fold when the {street} completes their story AND the sizing turns up.', { street: street })
         : (ctx.price != null && ctx.eq >= ctx.price + 0.04)
-          ? 'you’re calling on live equity (overcard/draw outs), not a made hand: improve → value; miss → fold to the next barrel, no hero calls.'
-          : 'calling only makes sense with a live read — air doesn’t bluff-catch.' });
-      lines.push({ when: 'Raise →', what:
-        tier === 'monster' ? 'if they come back over the top: get it in.'
-        : tier === 'draw' ? 'semi-bluff raise re-raised: take the price only if it beats your outs — usually fold.'
+          ? tr('you’re calling on live equity (overcard/draw outs), not a made hand: improve → value; miss → fold to the next barrel, no hero calls.')   // i18n: a branch of the plan, after "Call →"; starts lower-case
+          : tr('calling only makes sense with a live read — air doesn’t bluff-catch.') });   // i18n: a branch of the plan, after "Call →"; starts lower-case
+      // i18n: a branch of the plan: what raising their bet commits you to; the text after it starts lower-case
+      lines.push({ when: tr('Raise →'), what:
+        tier === 'monster' ? tr('if they come back over the top: get it in.')   // i18n: a branch of the plan, after "Raise →"; starts lower-case
+        : tier === 'draw' ? tr('semi-bluff raise re-raised: take the price only if it beats your outs — usually fold.')   // i18n: a branch of the plan, after "Raise →"; starts lower-case
         : (tier === 'semibluff' || tier === 'air')
-          ? 'with no showdown value, raising IS the bluff — viable only when their bet looks out of line on a board that favors your range (the mix shows how often); the one action that makes no sense is calling.'
+          ? tr('with no showdown value, raising IS the bluff — viable only when their bet looks out of line on a board that favors your range (the mix shows how often); the one action that makes no sense is calling.')   // i18n: a branch of the plan, after "Raise →"; starts lower-case
         : tier === 'strong'
-          ? 'mostly flat: a raise folds the worse hands still paying you and matters only vs the re-raise tail you can’t beat. The rare raise is protection on draw-heavy boards — the mix shows how rare.'
-          : 'raising turns a made hand into a bluff — better never folds, worse never calls. With showdown value, call or fold.' });
+          ? tr('mostly flat: a raise folds the worse hands still paying you and matters only vs the re-raise tail you can’t beat. The rare raise is protection on draw-heavy boards — the mix shows how rare.')   // i18n: a branch of the plan, after "Raise →"; starts lower-case
+          : tr('raising turns a made hand into a bluff — better never folds, worse never calls. With showdown value, call or fold.') });   // i18n: a branch of the plan, after "Raise →"; starts lower-case
     } else {                                               // option to bet
-      lines.push({ when: 'Bet, called →', what: tp.text });
-      lines.push({ when: 'Bet, raised →', what:
-        tier === 'monster' ? 'welcome news — get the stacks in; you bet to build exactly this pot.'
-        : tier === 'strong' ? 'call once and switch to bluff-catching: each street is price vs their frequency. Fold only when the raise tells a coherent value story on a board that hit them.'
-        : tier === 'draw' ? 'call if the price beats your outs — the draw plays on, their raise doesn’t kill it. No sticky calls beyond the math.'
-        : tier === 'marginal' ? 'fold — a raise beats one weak pair; don’t pay to confirm it.'
-        : 'fold and move on — the bet earns when they fold, and a raise means this one didn’t.' });
-      lines.push({ when: 'Check instead →', what:
-        tier === 'monster' ? (node === 'oopFirst' ? 'trapping: check-raise their stab — and never trap two streets in a row.' : 'trapping: fine once — then bet any ' + N + ', never trap twice.')
-        : tier === 'strong' ? 'fine on dry boards for pot control — then bet most ' + N + 's; you’re still the value hand.'
-        : tier === 'draw' ? (node === 'oopFirst' ? 'check-raising semi-bluffs is stronger than leading — your outs back it up.' : 'taking the free card is worth a full street of equity.')
-        : tier === 'marginal' ? (node === 'oopFirst' ? 'check-call a fair price: this is a bluff-catcher, not a bet.' : 'check back and realize your equity for free.')
-        : (ctx.eq >= 0.52 ? 'with this much raw equity you can check-call one reasonable bet — fold to big sizing.'
-          : 'give up vs any real bet — chips saved count the same as chips won.') });
+      lines.push({ when: tr('Bet, called →'), what: tp.text });   // i18n: a branch of the plan: you bet and they call
+      // i18n: a branch of the plan: you bet and they raise; the text after it starts lower-case
+      lines.push({ when: tr('Bet, raised →'), what:
+        tier === 'monster' ? tr('welcome news — get the stacks in; you bet to build exactly this pot.')   // i18n: a branch of the plan, after "Bet, raised →"; starts lower-case
+        : tier === 'strong' ? tr('call once and switch to bluff-catching: each street is price vs their frequency. Fold only when the raise tells a coherent value story on a board that hit them.')   // i18n: a branch of the plan, after "Bet, raised →"; starts lower-case
+        : tier === 'draw' ? tr('call if the price beats your outs — the draw plays on, their raise doesn’t kill it. No sticky calls beyond the math.')   // i18n: a branch of the plan, after "Bet, raised →"; starts lower-case
+        : tier === 'marginal' ? tr('fold — a raise beats one weak pair; don’t pay to confirm it.')   // i18n: a branch of the plan, after "Bet, raised →"; starts lower-case
+        : tr('fold and move on — the bet earns when they fold, and a raise means this one didn’t.') });   // i18n: a branch of the plan, after "Bet, raised →"; starts lower-case
+      // i18n: a branch of the plan: you check instead of betting; the text after it starts lower-case
+      lines.push({ when: tr('Check instead →'), what:
+        // i18n: {street} is the next street ("turn")
+        tier === 'monster' ? (node === 'oopFirst' ? tr('trapping: check-raise their stab — and never trap two streets in a row.') : tr('trapping: fine once — then bet any {street}, never trap twice.', { street: street }))
+        // i18n: {streets} is the next street, plural ("turns")
+        : tier === 'strong' ? tr('fine on dry boards for pot control — then bet most {streets}; you’re still the value hand.', { streets: streets })
+        : tier === 'draw' ? (node === 'oopFirst' ? tr('check-raising semi-bluffs is stronger than leading — your outs back it up.') : tr('taking the free card is worth a full street of equity.'))   // i18n: a branch of the plan, after "Check instead →"; starts lower-case
+        : tier === 'marginal' ? (node === 'oopFirst' ? tr('check-call a fair price: this is a bluff-catcher, not a bet.') : tr('check back and realize your equity for free.'))   // i18n: a branch of the plan, after "Check instead →"; starts lower-case
+        : (ctx.eq >= 0.52 ? tr('with this much raw equity you can check-call one reasonable bet — fold to big sizing.')   // i18n: a branch of the plan, after "Check instead →"; starts lower-case
+          : tr('give up vs any real bet — chips saved count the same as chips won.')) });   // i18n: a branch of the plan, after "Check instead →"; starts lower-case
     }
     return lines;
   }

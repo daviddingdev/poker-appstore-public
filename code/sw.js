@@ -1,5 +1,5 @@
-const CACHE = 'pokerlog-v154';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './storage.js',
+const CACHE = 'pokerlog-v158';
+const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './i18n.js', './storage.js',
   './playbook.html', './horse.html', './howto.html', './privacy.html', './guide.js',
   // The Library's guides (LAUNCH_PLAN §8): four free, nine Pro chapters, one shared stylesheet.
   './learn.css', './learn-position.html', './learn-hands.html', './learn-pot-odds.html', './learn-leaks.html',
@@ -10,6 +10,10 @@ const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './storag
   './app-core.js', './app-log.js', './app-history.js', './app-results.js', './app-data.js',
   './app-ui.js', './app-home.js', './app-progress.js', './app-boot.js',
   './study.js', './odds.js', './swings.js', './realspots.json', './realhands.json'];
+// The seven translations (i18n/README.md): l10n/assets.js is built by tools/i18n.js and lists
+// every file under l10n/, so a new language or page is in the snapshot without editing this.
+importScripts('./l10n/assets.js');
+ASSETS.push.apply(ASSETS, self.L10N_ASSETS || []);
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));

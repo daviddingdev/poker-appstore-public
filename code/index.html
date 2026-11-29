@@ -15,6 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Pocket Tells</title>
+<script src="i18n.js"></script>
 <script src="storage.js"></script>
 <script src="charts.js"></script>
 <script src="tables.js"></script>
@@ -101,7 +102,7 @@
   textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; min-height:76px; resize:vertical}
   .seg{min-height:46px}
   input:focus,textarea:focus{border-color:var(--accent)}
-  ::placeholder{color:#6d6d76; opacity:1}
+  ::placeholder{color:#8b8b94; opacity:1}   /* 4.58:1 on the field (#6d6d76 was 3.0:1, and carried the hints; 1.2 RC, Pm8) */
   .row{display:flex; gap:10px; align-items:flex-end}
   .row>*{flex:1; min-width:0}
   .row .lab{margin-top:0}
@@ -115,6 +116,72 @@
   .seg button.on{background:#3d3d44; color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.35)}
   .seg.wl button.on[data-v="+"]{background:var(--green); color:#0c1410}
   .seg.wl button.on[data-v="-"]{background:var(--red); color:#1c0e0e}
+  /* At least a third of the row, wider when a language's two words need it ("Gewonnen", "Verloren"). */
+  .seg.wl button{white-space:nowrap}
+  html:not([lang="en"]) .seg.wl button{padding:0 8px}
+  /* Quick view's result row in a longer language: the flag takes its own line rather than clip. */
+  html:not([lang="en"]) #resRow{flex-wrap:wrap}
+  html:not([lang="en"]) #resRow #flagBtn{flex:1 0 auto}
+  /* 1.2 languages: Log */
+  /* Guided's flag wraps inside the card, as in English. The line above (Quick's) outranked
+     #tab-log.guided #flagBtn and held the long label at its one-line width, so the page grew wider
+     than the phone and panned sideways (every language but English, 1.2 language check). */
+  html:not([lang="en"]) #tab-log.guided #resRow #flagBtn{flex:1 1 100%; min-width:0}
+  /* Japanese seat words at 14px, a hair tight, at every width: カットオフ broke mid-word at 15px under 390pt
+     (1.2 simulator pass, SE), and at 390pt too, 75px of word in a 73px box (1.2 language re-check). */
+  html[lang="ja"] #tab-log.guided #posGrid button{font-size:14px; letter-spacing:-0.02em}
+  /* Won/Lost as wide as its two words, never under a third (the inline 32% clipped "Verloren",
+     "Perdida", "負け"); the amount keeps room for a number and takes the rest of the line, or drops
+     under them when both can't fit, and then Won/Lost spans its line. */
+  html:not([lang="en"]) #segWL{flex:1 0 auto !important; min-width:32%}
+  html:not([lang="en"]) #resRow #amount{flex:999 1 0; min-width:96px}
+  /* Guided's seats: under 375pt a long word ("Temprana", "Précoce") pushed the fourth column off the
+     screen, so three to a row there. Chinese words fit four. Japanese never splits a word. */
+  @media (max-width:374px){ html:not([lang="en"]):not([lang^="zh"]) #tab-log.guided #posGrid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+  html[lang="ja"] #tab-log.guided .pos .sn{word-break:keep-all}
+  /* Quick's small words under the codes: hidden where the words outgrow a 32pt chip and ran into each
+     other, as English hides them under 375pt (Guided keeps the words; VoiceOver still says them).
+     Chinese fits three characters on one line, set tighter; "open" still wraps between its words. */
+  html[lang="es"] .toks .tw,html[lang="pt-BR"] .toks .tw,html[lang="fr"] .toks .tw,html[lang="ja"] .toks .tw{display:none}
+  html[lang^="zh"] .toks button:not(.tko) .tw{white-space:nowrap; letter-spacing:-.08em}
+  /* Guided's word chips. Japanese: four to a row (three under 375pt), a word never split; a chip whose
+     word won't fit goes to the next row. Spanish, Portuguese and French hyphenate a verb too long for
+     its chip ("reau-mentar", "sur-re-lance"), which ran past the chip's edges; at 320pt the European
+     languages are set a hair smaller ("Re-Raise" stays whole: German breaks it badly). */
+  html[lang="ja"] #wordStrip > button:not(.del){flex:1 1 calc(25% - 5px); min-width:auto; font-size:13px; padding:2px; word-break:keep-all}
+  @media (max-width:374px){ html[lang="ja"] #wordStrip > button:not(.del){flex-basis:calc(33.3% - 4px)} }
+  /* Traditional Chinese: "+公共牌" was 0.2px wider than its chip at 320pt and broke as "+公共 / 牌". */
+  html[lang="zh-Hant"] #wordStrip > button{white-space:nowrap; letter-spacing:-.03em}
+  /* Japanese, who did it: あなた broke as あな/た in seven equal chips at 320pt; it takes a little more of the row. */
+  html[lang="ja"] #whoRow button.you{flex:1.6 1 0px; white-space:nowrap}
+  /* Japanese, Quick's game toggle: キャッシュ broke mid-word in a third of the row; the column is wider and
+     each segment as wide as its word. */
+  html[lang="ja"] #tab-log.quick #gameCol{flex-basis:40%}
+  html[lang="ja"] #tab-log.quick #segGame button{flex:1 1 auto; white-space:nowrap; padding:0 2px; font-size:13px}
+  html[lang="es"] #wordStrip > button,html[lang="pt-BR"] #wordStrip > button,html[lang="fr"] #wordStrip > button{-webkit-hyphens:auto; hyphens:auto}
+  @media (max-width:350px){ html[lang="es"] #wordStrip > button,html[lang="pt-BR"] #wordStrip > button,html[lang="fr"] #wordStrip > button,
+    html[lang="de"] #wordStrip > button{font-size:11.5px; padding:2px 1px} }
+  /* The line beside Guided | Quick and the tour's "Skip the tour": where a longer language left the
+     words a column too narrow (three or four lines at 320pt), the switch or the skip link takes the
+     next line instead, and the line breaks evenly ("pas à / pas" left a word alone). */
+  html:not([lang="en"]) .viewrow{flex-wrap:wrap; row-gap:8px}
+  html:not([lang="en"]) .viewrow .mini{flex:1 1 150px; text-wrap:balance}
+  html[lang="ja"] .viewrow .mini,html[lang^="zh"] .viewrow .mini{flex-basis:100px}
+  html:not([lang="en"]) .viewrow .seg.viewseg{margin-left:auto}
+  html:not([lang="en"]) .wt{flex-wrap:wrap}
+  html:not([lang="en"]) .wt .wtt{flex:1 1 170px}
+  html:not([lang="en"]) .wt .wtskip{margin-left:auto}
+  /* The note's "(optional)" stays whole ("（可/选）" split inside its brackets). */
+  html:not([lang="en"]) #handPanel label[for="note"] .hint{white-space:nowrap}
+  /* The past-result form's narrow third columns: a word longer than its column ("d’élimination")
+     hyphenates instead of running past the field under it. */
+  html:not([lang="en"]) #resultPanel .lab{-webkit-hyphens:auto; hyphens:auto}
+  /* Settings › Language: each name whole, as many to a line as fit. */
+  #langPick button{flex:1 1 auto; padding:9px 12px; white-space:nowrap}
+  /* Settings reads at 15px: what is stored, the backup warning, what each button does, before it is
+     tapped (1.2 RC, Pm7). The version line and the licence text stay small. */
+  #tab-data .mini,#tab-data .prognote,#tab-data .seg button,#tab-data .lab{font-size:15px}
+  #tab-data .mini.ver,#tab-data #credits .mini{font-size:13px}
   .grid8{display:grid; grid-template-columns:repeat(4,1fr); gap:6px}
   .pos{padding:12px 0; border-radius:12px; border:1px solid transparent; background:var(--card2);
     color:var(--dim); font-weight:700; font-size:14px}
@@ -146,6 +213,34 @@
   /* Settle-up: four fields across a 320pt phone clipped '455.50'. Tighter gaps and padding,
      not a smaller font — anything under 16px makes iOS zoom the page on focus. */
   .setrow{gap:6px} .setrow input.amt{padding:10px 7px; text-align:right}
+  /* Table, read out at the table (David 11-16): two sizes, 17px for the line that answers and 15px
+     for the rest, and the payments at 18px in white with each amount at the right, on the settle
+     view and in Nights (P28: the answer was the smallest text on its screen). */
+  .setline{margin:4px 0; font-size:15px; line-height:1.45; color:var(--dim)}
+  #settleFormPanel .lab{font-size:15px}
+  #settleEditBar,#settleEditBar button{font-size:15px}
+  .sethd{display:flex; align-items:baseline; gap:12px; margin-bottom:6px} .sethd h3{flex:1; margin:0}
+  .setclear{background:none; border:0; color:var(--dim); font-size:15px; text-decoration:underline; padding:13px 4px; margin:-13px -4px}
+  .setlink{display:block; min-height:44px; margin:2px 0 0; padding:0; background:none; border:0; color:var(--accent);
+    font-size:15px; font-weight:600; text-align:left}
+  .setstat{margin:0 0 10px; font-size:15px; font-weight:650; color:var(--green)} .setstat.off{color:var(--red)}
+  .payhd{margin:0 0 2px} #tableNights .payhd{margin:14px 0 2px}
+  .payrow{display:flex; align-items:baseline; gap:12px; margin:0; padding:8px 0; font-size:18px; line-height:1.35; color:var(--text)}
+  .payrow+.payrow{border-top:1px solid var(--line)}
+  .payrow .pw{flex:1; min-width:0; overflow-wrap:anywhere}
+  .payrow .pa{flex:none; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap}
+  .dmghd{margin:22px 0 6px}
+  .setadd{display:block; width:100%; min-height:44px; margin:10px 0 0; padding:12px 0 11px; background:none; border:0;
+    border-top:1px solid var(--line); color:var(--accent); font-size:15px; line-height:20px; font-weight:600; text-align:left}
+  .setadd.done{color:var(--green)}
+  #tableNights .nighthd{font-size:17px} #tableNights .nighthd .nhmid{font-size:15px}
+  /* The Leaderboard reads as Nights beside it does (Hm2): 17px for each name and total, 15px for the
+     nights line (its own line, under the total, so it never widens the total's column) and the notes. */
+  #tableBoard .split{flex-wrap:wrap; row-gap:0}
+  #tableBoard .split .nm,#tableBoard .split .amt{font-size:17px}
+  #tableBoard .split .sub{flex:0 0 100%; text-align:right; font-size:15px; line-height:1.35}
+  #tableBoard .prognote,#tableBoard .mini,#tableBoard .boardlock{font-size:15px}
+  .askbox #askBody.askread{font-size:15px; line-height:1.45}
   .k{font-size:15px; font-weight:650; letter-spacing:-.01em; color:var(--text)}
   .s{font-size:13.5px; color:var(--dim)}
   .v{font-family:var(--num); font-size:22px; font-weight:700; font-variant-numeric:tabular-nums}
@@ -163,10 +258,20 @@
   .flagbtn{padding:0 12px; height:46px; border-radius:12px; border:1px solid transparent; background:var(--card2); color:var(--dim); font-size:14px; font-weight:600; white-space:nowrap}
   .flagbtn.on{background:rgba(var(--accent-rgb),.16); color:var(--accent)}
   #savedCard{border:1px solid rgba(75,208,94,.35); border-radius:14px; padding:10px 12px; margin-bottom:10px;
-    background:rgba(75,208,94,.08); font-size:14px; display:flex; align-items:center; gap:8px}
+    background:rgba(75,208,94,.08); font-size:15px; display:flex; align-items:center; gap:8px}
   #savedCard b{color:var(--green)}
   #savedCard button{margin-left:auto; background:var(--card2); border:0; color:var(--text);
-    border-radius:9px; padding:7px 11px; font-size:13px; font-weight:500}
+    border-radius:9px; padding:7px 13px; font-size:15px; font-weight:500}
+  /* The Saved line (savedHead) is one span that wraps like a sentence, so on a 320pt phone View
+     keeps its place on both cards (the longest line ran 31px past the edge as loose flex items). */
+  .svsum{flex:1; min-width:0}
+  .svsum b,.svcards,.svsum .pos-net,.svsum .neg-net{white-space:nowrap}
+  .svcards{font-weight:700}
+  #savedCard button,#wtCard .wtsum button{flex:none}
+  /* The first hand's card has the strip's View too (P63), with the same 44pt band (V9): a band on
+     its own button, not a walkthrough rule (nothing of the tour is positioned over the form). */
+  button#wtView{position:relative}
+  button#wtView::after{content:''; position:absolute; left:0; right:0; top:50%; height:44px; margin-top:-22px}
   #editBar,#resEditBar,#settleEditBar{border:1px solid rgba(var(--accent-rgb),.35); border-radius:14px; padding:10px 12px; margin-bottom:10px;
     background:rgba(var(--accent-rgb),.08); font-size:14px; display:flex; align-items:center}
   #editBar button,#resEditBar button,#settleEditBar button{min-height:44px; margin-left:auto; background:var(--card2); border:0; color:var(--text);
@@ -191,6 +296,9 @@
   .item{border-top:1px solid var(--line); padding:10px 2px}
   .item .top{display:flex; justify-content:space-between; gap:8px; align-items:center}
   #logList .item{cursor:pointer}
+  /* A hand row is one 44px target: the row takes the tap, not just its line of text (app-history.js). */
+  #handList .item{cursor:pointer}
+  #handList .item .top{min-height:24px}
   .item .sum{font-size:14.5px; overflow-wrap:anywhere}
   .item .sum .cards{font-weight:700}
   .item .net{font-weight:800; font-size:14px; flex-shrink:0}
@@ -216,6 +324,44 @@
   .stats{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px}
   .chip{background:var(--card2); border:1px solid transparent; border-radius:9px; padding:6px 10px; font-size:13px; color:var(--dim)}
   .chip b{color:var(--text)}
+  /* History at two reading sizes (the 1.2 first-use pass): 17px for the total and the empty list's
+     line, 15px for everything else read there. The total is white on its own line, its parts under it. */
+  #tab-history .seg button,#tab-history .filters button,#handList .dayhead,#handList .item .sum,#handList .item .net,
+  #handList .item .acts button,#logList .item .sum,#logList .item .net,#logList p.mini,#logStats .chip{font-size:15px}
+  #handList .dayhead .dnw{font-weight:500}
+  #handList .item .notes{font-size:15px}
+  /* At 15px a narrow phone can't fit three filters or a day's date and figure on one line: they wrap
+     whole (a pill never breaks inside itself; the figure moves under the date, kept to the right). */
+  #tab-history .filters{flex-wrap:wrap} #tab-history .filters button{white-space:nowrap}
+  #handList .dayhead{flex-wrap:wrap; column-gap:12px; row-gap:2px}
+  #handList .dayhead>span{white-space:nowrap} #handList .dayhead .dnet{margin-left:auto}
+  #logStats .restot{flex:0 0 100%; margin:0 0 6px}
+  #logStats .rtl{font-size:17px; font-weight:650; color:var(--text)}
+  #logStats .rtl b{font-family:var(--num); font-variant-numeric:tabular-nums}
+  #logStats .rtc{font-size:15px; color:var(--dim); margin-top:3px}
+  #logList .resnone{font-size:17px; color:var(--text); margin:0 0 4px}
+  #resAfter .resgo{margin:22px 0 0; font-size:15px; line-height:1.45}
+  #resAfter .resgo+.resgo{margin-top:28px}
+  #resAfter .linkish,#sessRow .sesspast .linkish{text-align:left}
+  #resAfter .rgame{display:inline-block; margin-top:2px; color:var(--dim)}   /* the remembered game, its own line; inline-block keeps it out of the underline */
+  #resAfter .resnights{margin:18px 0 0; font-size:15px; color:var(--dim)}
+  /* The result form at the same two sizes: the result as Save would record it (app-results
+     resultLine) at 17px, live above Save; its labels, notes and banners at 15px. */
+  .resline{margin:0 0 12px; font-size:17px; font-weight:650; color:var(--text)}
+  .resline:empty{display:none}
+  #resultPanel .lab,#resultPanel .seg button,#resultPanel .resmore,#resultPanel .resnote,#endBanner,#resEditBar{font-size:15px}
+  #resHead{margin-bottom:12px}
+  /* Every door into the form scrolls its top to just under the app's header (scrollIntoView and
+     .panel's scroll-margin-top). The form is the last thing on Log, so on a phone taller than it the
+     page ran out first, and the form opened under the hand form's bright Save hand (the 1.2 release
+     test, Rm1 to Rm3). An invisible box from the form's top, a screen less that margin tall, gives
+     the page the room; a form taller than the screen needs none. */
+  #resultPanel{position:relative}
+  #resultPanel::after{content:''; position:absolute; top:0; left:0; width:1px; height:calc(100vh - 60px - env(safe-area-inset-top));
+    visibility:hidden; pointer-events:none}
+  /* An old result saved with its buy-in blank (app-results buyinMissing): the line under it, in the
+     tap colour, since the row is the way to add it. */
+  #logList .item .rflag{margin:4px 0 0; font-size:15px; color:var(--accent)}
   /* The bar spans the screen (so the blur and border reach the edges) while the buttons stay
      within the same column as the content — padding does that without extra markup. */
   nav{position:fixed; bottom:0; left:0; right:0; display:flex; background:rgba(13,13,15,.86);
@@ -230,7 +376,11 @@
   #sheet{position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:.5px solid rgba(255,255,255,.08);
     border-radius:22px 22px 0 0; padding:12px 14px calc(14px + env(safe-area-inset-bottom)); z-index:30;
     box-shadow:0 -12px 40px rgba(0,0,0,.5)}
-  #sheet h4{margin:0 0 8px; font-size:13px; color:var(--dim); font-weight:600; display:flex; align-items:center}
+  #sheet h4{margin:0 0 8px; font-size:15px; color:var(--dim); font-weight:600; display:flex; align-items:center}
+  /* What the picker is waiting for ("Now pick a suit.") takes its header's place until the next tap: as
+     a toast it covered the ♥ and ♦ it asked for (1.2 RC, Pm10). In place of the title, so a hand's
+     header stays one line; the board's is the ⌫ button's 44px, room for two. */
+  #sheetHint{color:var(--accent); font-weight:650; min-width:0}
   #boardPrev{display:flex; gap:6px; align-items:center; margin-left:auto; font-size:18px; font-weight:700}
   #boardPrev button{background:none; border:1px solid var(--line); border-radius:8px; color:var(--dim); padding:3px 9px; font-size:15px}
   #sheet .ranks{display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:10px}
@@ -253,61 +403,210 @@
      input stays in the page (so the picker works) and a styled label opens it. Needs a
      simulator check: WKWebView draws the picker itself. */
   .visuallyhidden{position:absolute !important; width:1px !important; height:1px !important; margin:-1px; padding:0; border:0; left:0; opacity:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
-  /* ---- the Pro screen (1.1, NEXT_VERSIONS §1.1a) ----
-     One screen: the promise, three benefit lines that open their details, the price big, the
-     ownership, anchor and proof lines, and one buy button fixed at the foot, above the tab bar
-     (58pt, nav's buttons) and the home indicator. Teal is that button and nothing else here: the
-     back button, the ticks, the links and the drawn previews are text and greys. */
+  /* ---- the Pro screen (1.2, David 11-22: "images over text as much as possible") ----
+     The promise, four picture tiles in a 2×2 grid, the price big with its two ticks, the ownership and
+     proof lines, and one buy button fixed at the foot, above the tab bar (58pt, nav's buttons) and the
+     home indicator. A tile is a button (a filled box with an edge, the drawn ⌄ after its name, ⌃ and
+     the accent edge while its panel is open; the tile a lock tap came from wears the accent edge too).
+     The drawings wear the app's own looks (Today's hand's felt and paper cards, Study's chart grid and
+     colours, the results' green and red, the accent): they follow the player's colour. The one filled
+     accent control is still the buy button; the back button and the links are text. */
   #tab-pro .pushhd .back{color:var(--text)}
   #proPitch:has(#proBuyRow:not([hidden])){padding-bottom:118px}   /* the last line scrolls clear of the foot */
   .propromise{font-size:27px; line-height:1.12; font-weight:750; letter-spacing:-.025em; margin:0 4px 14px; text-wrap:balance}
-  .probens{background:var(--card); border-radius:18px; margin-bottom:16px}
-  .proben{border-top:1px solid var(--line)} .proben:first-child{border-top:0}
-  .proben summary{display:flex; align-items:center; gap:13px; padding:11px 12px 11px 13px; min-height:66px; list-style:none; cursor:pointer}
-  .proben summary::-webkit-details-marker{display:none}
-  .proben .pbt{flex:1; min-width:0}
-  .proben .pbt b{display:block; font-size:16px; font-weight:650; letter-spacing:-.01em}
-  .proben .pbt i{display:block; font-style:normal; color:var(--dim); font-size:13px; line-height:1.35; margin-top:1px}
-  .proben .ch{flex:none; color:var(--dim); font-size:18px; transition:transform .15s}
-  .proben[open] .ch{transform:rotate(90deg)}
-  .proben.brief .prolist li + li{display:none}   /* opened by a tap: the tapped line, the rest one tap away */
-  .proben.brief .prolist{padding-bottom:0}
-  /* The tapped line's description pushed the price under the fixed button on 6.1-6.3" phones, with
-     their safe areas, and the ownership line under it on a Pro Max (1.1 review, simulator). Opened by
-     a tap, the line shows its title; "Show all" brings back every line with its words. */
-  .proben.brief .prolist li > span{display:none}
-  #tab-pro .pbmore{display:block; margin:-10px 14px 4px 38px; padding:10px 0; min-height:44px; font-size:14px; text-align:left}
-  #tab-pro .proben:not(.brief) .pbmore{display:none}
-  @media (prefers-reduced-motion: reduce){ .proben .ch{transition:none} }
-  .prolist{list-style:none; margin:0; padding:0 14px 8px; text-align:left}
-  .prolist li{padding:10px 0 10px 24px; border-top:1px solid var(--line); position:relative}
-  .prolist li::before{content:'✓'; position:absolute; left:2px; top:10px; color:var(--dim); font-weight:700}
-  .prolist b{display:block; font-size:15px} .prolist span{display:block; color:var(--dim); font-size:13.5px; line-height:1.45; margin-top:2px}
+  .progrid{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 18px}
+  /* A tile is a little wider than tall: with an iPhone's safe areas (47-62pt over the header, 34pt under
+     the tab bar) both rows, the price and its ticks then sit above the foot on every phone from the SE to
+     the Pro Max (measured with the insets emulated; a simulator pass still owes it, rule 8).
+     align-items:stretch is not a default here: WebKit before iOS 17 styles every button
+     align-items:flex-start, so the drawing shrank to its content, and a size container has none: on
+     iOS 16.4 every tile drew nothing, its picture 0pt wide (build 14 review). */
+  .ptile{position:relative; display:flex; flex-direction:column; align-items:stretch; aspect-ratio:1.1; min-width:0; padding:9px 9px 0; border-radius:20px;
+    border:1px solid var(--edge); color:var(--text); font:inherit; text-align:left; cursor:pointer; overflow:hidden;
+    background:radial-gradient(130% 90% at 0% 0%, rgba(var(--accent-rgb),.20), rgba(var(--accent-rgb),0) 62%), var(--card)}
+  .ptile[aria-expanded="true"],.ptile.from{border-color:rgba(var(--accent-rgb),.75)}
+  .ptile[aria-expanded="true"]{background:radial-gradient(130% 90% at 0% 0%, rgba(var(--accent-rgb),.30), rgba(var(--accent-rgb),.06) 70%), var(--card)}
+  .ptile:active{transform:scale(.985)}
+  .ptl{flex:none; display:flex; align-items:center; gap:6px; min-height:44px; padding:2px 2px 3px 3px; font-size:15.5px; font-weight:700;
+    letter-spacing:-.01em; line-height:1.15}
+  .ptn{flex:1; min-width:0; overflow-wrap:break-word; text-wrap:balance}   /* two even lines, never a lone word under three */
+  .ptl::after{content:''; flex:none; width:7px; height:7px; margin:0 4px 0 auto; border:solid var(--chev); border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg)}
+  .ptile[aria-expanded="true"] .ptl::after{transform:translateY(2px) rotate(-135deg)}
+  /* The panel a tile opens, under its row: the larger drawing, then its lines. Its notch points up at
+     the tile. Scrolled to, it stops with the tapped tile's name and ⌃ still in sight under the sticky
+     header (46pt, the top safe area and the name's row: at 58 the name went under the header at 320pt),
+     and clear of the fixed foot (170pt and the home indicator): each margin carries its own inset. On a
+     320x568 screen (an SE with Display Zoom) that leaves room for the drawing and a line: the rest of
+     the panel, up to two lines (66pt in English, 129 in German), is a scroll away under the foot, the
+     cost of keeping the name in view. */
+  .pdetail{grid-column:1 / -1; position:relative; margin-top:2px; padding:10px 10px 2px; border-radius:20px; background:var(--card);
+    border:1px solid rgba(var(--accent-rgb),.45); scroll-margin:calc(104px + env(safe-area-inset-top)) 0 calc(190px + env(safe-area-inset-bottom))}
+  .pdetail::before{content:''; position:absolute; top:-7px; left:calc(25% - 9px); width:12px; height:12px; background:var(--card);
+    border:solid rgba(var(--accent-rgb),.45); border-width:1px 0 0 1px; transform:rotate(45deg)}
+  .pdetail.at-r::before{left:calc(75% - 3px)}
+  .pdetail .prolist{list-style:none; margin:6px 0 0; padding:0 4px}
+  .pdetail .prolist li{position:relative; padding:9px 0 9px 26px; border-top:1px solid var(--line); font-size:15px; line-height:1.4; text-wrap:pretty}
+  .pdetail .prolist li:first-child{border-top:0}
+  .pdetail .prolist li::before{content:''; position:absolute; left:5px; top:13px; width:5px; height:10px; border:solid var(--accent);
+    border-width:0 2.5px 2.5px 0; transform:rotate(45deg)}
   .prolist .nowrap{display:inline; margin:0}   /* "re-raise (3-bet)" kept whole inside a line (§9) */
-  /* The drawn previews: shapes in neutral greys, $••• where a number would be. Never a value and
-     never a blur (LAUNCH_PLAN §3), so the free view carries nothing it must not have. */
-  .pv{flex:none; width:58px; height:46px; border-radius:10px; background:var(--card2); padding:6px; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden}
-  .pv i,.pv b{display:block; font-style:normal}
-  .pvcard .pvc{display:flex; gap:3px; justify-content:center}
-  .pvcard .pvc i{width:13px; height:18px; border-radius:3px; background:#d9d6cf}
-  .pvcard .pvb{display:flex; gap:3px}
-  .pvcard .pvb i{flex:1; height:8px; border-radius:3px; background:#4a4a52}
-  .pvgrid{display:grid; grid-template-columns:repeat(7,1fr); gap:1px; padding:5px 9px}
-  .pvgrid i{border-radius:1px; background:#34343a}
-  .pvgrid i.on{background:#7d7d86}
-  .pvbars span,.pvboard span{display:flex; align-items:center; gap:3px; height:9px}
-  .pvbars i,.pvboard i{height:6px; border-radius:3px; background:#6b6b74}
-  .pvbars em,.pvboard em{margin-left:auto; font-size:7.5px; line-height:1; color:var(--dim); letter-spacing:-.02em; font-style:normal}
-  .pvboard b{flex:none; width:6px; height:6px; border-radius:99px; background:#8a8a93}
-  .proprice{margin:0 4px; display:flex; align-items:baseline; gap:4px 9px; flex-wrap:wrap}
-  .proprice b{font-family:var(--num); font-size:38px; line-height:1.1; font-weight:750; letter-spacing:-.02em; color:var(--text)}
-  .proprice span{color:var(--dim); font-size:15px}
-  .proown{margin:4px 4px 0; font-size:13.5px; line-height:1.45; color:var(--text)}
-  .proanchor{margin:12px 4px 0; font-size:13.5px; line-height:1.45; color:var(--dim)}
-  .proproof{margin:4px 4px 0; font-size:13.5px; line-height:1.45; color:var(--dim)}
+
+  /* The drawings. Each is a size container: what is in it scales with it (cqh, cqw), the same drawing
+     in a 140pt tile and in the panel. Words only where the app already has them (the streets, the
+     splits), set in the same units. */
+  .pp{position:relative; flex:1; align-self:stretch; min-height:0; display:block; container-type:size; pointer-events:none}
+  .pdetail .pp{flex:none; height:clamp(132px, 38vw, 196px)}
+  /* Practice's felt runs to the tile's edges, a photo over its name. */
+  .ptile > .pk-felt{margin:-9px -9px 0}
+  .ptile > .pk-felt .ppfelt{border-radius:0}
+  .pp i,.pp b,.pp em{font-style:normal}
+  /* Practice: Today's hand's felt, the flop and the turn and river still face down, your two cards, a
+     chip in. Larger: all five dealt and named under the board, and two chips in. No answer
+     buttons: a drawing never marks an answer. */
+  .ppfelt{position:absolute; inset:0; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7cqh;
+    background:radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.12), rgba(255,255,255,0) 60%),
+      radial-gradient(140% 120% at 50% 0%, #1d6a48 0%, #155a3c 40%, #0f4430 75%, #0c3727 100%);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 -14px 24px rgba(0,0,0,.2)}
+  .ppboard,.pphole,.ppcs{display:flex; align-items:center; justify-content:center; gap:3cqh}
+  .ppc{--h:28cqh; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; flex:none;
+    width:calc(var(--h) * .72); height:var(--h); border-radius:calc(var(--h) * .13); background:var(--face); color:var(--face-ink);
+    font-family:var(--num); font-weight:800; font-size:calc(var(--h) * .36); line-height:.95; box-shadow:0 2px 6px rgba(0,0,0,.45), inset 0 -1px 0 rgba(0,0,0,.08)}
+  .ppc b{font-weight:800; letter-spacing:-.04em}
+  .ppc.s-h{color:var(--face-h)} .ppc.s-d{color:var(--face-d)} .ppc.s-c{color:var(--face-c)}
+  /* A card still to come: its back, the accent's weave inside a paper rim. */
+  .ppc.ppback{background:repeating-linear-gradient(135deg, rgba(var(--accent-rgb),.95) 0 1.6cqh, rgba(var(--accent-rgb),.55) 1.6cqh 3.2cqh);
+    box-shadow:inset 0 0 0 1.4cqh var(--face), 0 2px 6px rgba(0,0,0,.45)}
+  .ppboard .ppback:nth-child(4){margin-left:2cqh}
+  .pphole .ppc{--h:40cqh}
+  .pphole .ppc:first-child{transform:rotate(-8deg) translateX(14%)}
+  .pphole .ppc:nth-child(2){transform:rotate(7deg) translateX(-10%) translateY(4%)}
+  .ppchip{flex:none; width:15cqh; height:15cqh; margin-left:5cqh; border-radius:99px; background:var(--accent);
+    border:1.6cqh dashed rgba(255,255,255,.92); box-shadow:0 0 0 1.3cqh var(--accent), 0 3px 7px rgba(0,0,0,.5)}
+  .pp-big .ppfelt{gap:4.5cqh}
+  .pp-big .ppboard{align-items:flex-start; gap:4.5cqh}
+  .ppst{display:flex; flex-direction:column; align-items:center; gap:2cqh}
+  .ppcs{gap:2.6cqh}
+  .ppst em{font-size:8.6cqh; font-weight:650; line-height:1; color:rgba(255,255,255,.78); white-space:nowrap}
+  .pp-big .ppboard .ppc{--h:27cqh}
+  .pp-big .pphole .ppc{--h:33cqh}
+  .pp-big .ppchip{width:13cqh; height:13cqh}
+  /* Two chips in, the accent's over a paper-white one. */
+  .ppchips{display:flex; align-items:center; margin-left:5cqh}
+  .ppchips .ppchip{margin:0}
+  .ppchips .ppchip.lt{margin-top:9cqh; background:#ece8e0; border-color:rgba(43,43,48,.8); box-shadow:0 0 0 1.3cqh #ece8e0, 0 3px 7px rgba(0,0,0,.5)}
+  .ppchips .ppchip + .ppchip{margin-left:-5cqh; margin-top:-6cqh}
+  /* Charts: the free chart (first in from the button, 100 big blinds) on top, its cells in the accent as
+     Study draws them; two sheets fanned behind it in Study's re-raise orange and call green, each a 9×9
+     pattern, never a chart's cells. */
+  .ppfan{position:absolute; inset:0; display:flex; align-items:center; justify-content:center}
+  .ppsheet{position:absolute; display:grid; width:min(84cqh, 74cqw); aspect-ratio:1; border-radius:7%; padding:3.5%; background:#1f1f23;
+    box-shadow:0 6px 14px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.08)}
+  .ppsheet.front{grid-template-columns:repeat(13, 1fr); grid-template-rows:repeat(13, 1fr); gap:max(1px, .55cqh); transform:translateY(2%)}
+  .ppsheet i{border-radius:1px; background:#34343a}
+  .ppsheet.front i.in{background:var(--accent)}
+  .ppsheet.back{grid-template-columns:repeat(9, 1fr); grid-template-rows:repeat(9, 1fr); gap:max(1px, .9cqh)}
+  .ppsheet.back i{border-radius:1.5px; background:#2d2d32}
+  .ppsheet.b1 i.on{background:#e0703e} .ppsheet.b2 i.on{background:var(--green)}
+  .ppsheet.b1{transform:translate(-22%, -3%) rotate(-12deg)}
+  .ppsheet.b2{transform:translate(22%, -3%) rotate(11deg)}
+  .pp-big .ppsheet{width:min(90cqh, 46cqw)}
+  .pp-big .ppsheet.b1{transform:translate(-62%, 0) rotate(-10deg)}
+  .pp-big .ppsheet.b2{transform:translate(62%, 0) rotate(9deg)}
+  /* See where you win: a results line that wins over time and gives some back on the way, its last
+     point marked $•••. Larger: beside it the splits by stakes, by room and by day, two in the green and
+     one in the red, as Progress colours them, each at $•••. */
+  .pk-graph{display:flex; gap:4cqw}
+  .ppline{position:relative; flex:1; min-width:0; height:100%}
+  .ppline svg{position:absolute; left:0; top:12%; width:100%; height:84%; overflow:visible}
+  .ppline .gl{stroke:rgba(255,255,255,.08); stroke-width:1; vector-effect:non-scaling-stroke; fill:none}
+  .ppline .s0{stop-color:var(--accent); stop-opacity:.42} .ppline .s1{stop-color:var(--accent); stop-opacity:0}
+  .ppline .ln{fill:none; stroke:var(--accent); stroke-width:3; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke}
+  .ppdot{position:absolute; left:93.75%; top:calc(12% + 84% * .16); width:9cqh; height:9cqh; margin:-4.5cqh; border-radius:99px; background:var(--accent);
+    box-shadow:0 0 0 2.6cqh rgba(var(--accent-rgb),.22), 0 0 14px rgba(var(--accent-rgb),.55)}
+  .ppbub{position:absolute; right:10%; top:0; padding:1.2cqh 3cqh; border-radius:99px; background:rgba(13,13,15,.82); color:var(--text);
+    box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb),.5); font-family:var(--num); font-size:11cqh; font-weight:700; line-height:1.1; letter-spacing:.02em}
+  .pp-big .ppbub{font-size:9cqh}
+  .ppbars{flex:0 0 42%; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:5.5cqh}
+  .ppbars > span{display:flex; flex-direction:column; gap:2cqh; min-width:0}
+  .ppbars em{font-size:8.6cqh; font-weight:650; line-height:1.05; color:var(--text); opacity:.82}
+  .ppbar{display:flex; align-items:center; gap:3cqh}
+  .ppbt{flex:1; height:8cqh; border-radius:99px; background:rgba(255,255,255,.06); overflow:hidden}
+  .ppbt i{display:block; height:100%; border-radius:99px; background:var(--green)}
+  .ppbt i.dn{background:var(--red)}
+  .ppbar b{flex:none; color:var(--dim); font-family:var(--num); font-size:8cqh; font-weight:700; line-height:1}
+  /* Guides & more: an open book with the accent ribbon, and the leaderboard's trophy. */
+  .ppbook{position:absolute; inset:0; display:flex; align-items:center; justify-content:center}
+  .ppbook .bk{width:min(118cqh, 92cqw); height:auto}
+  .ppbook .sh{fill:rgba(0,0,0,.28)}
+  .ppbook .pg{fill:var(--face)}
+  .ppbook .pg + .pg{fill:#ebe7de}
+  .ppbook .tx{stroke:rgba(23,24,28,.28); stroke-width:2.6; stroke-linecap:round; fill:none}
+  .ppbook .hi{fill:rgba(var(--accent-rgb),.85)}
+  .ppbook .rb{fill:var(--accent)}
+  .ppbook .tr{position:absolute; right:3%; bottom:0; width:36cqh; height:36cqh; overflow:visible}   /* the ring whole at a fractional x (SE) */
+  .ppbook .tr circle{fill:#1f1f23; stroke:rgba(var(--accent-rgb),.6); stroke-width:1.5}
+  .ppbook .tr .cup{fill:var(--accent)}
+  .ppbook .tr .hd{fill:none; stroke:var(--accent); stroke-width:2.2; stroke-linecap:round}
+  .pp-big .ppbook .bk{width:min(110cqh, 70cqw)}
+  .pp-big .ppbook .tr{right:12%; width:34cqh; height:34cqh}
+
+  /* As the screen opens: the tiles rise in, the cards are dealt, the chip spins in, the free chart's
+     cells sweep in from its corner as the sheets behind fan out, and the results line draws itself.
+     A panel does the same for its own drawing as it unfolds, and its bars grow. All of it is drawn
+     still, from the start, for anyone who asks for less motion. */
+  @media (prefers-reduced-motion: no-preference){
+    .ptile.in{animation:ptin .45s cubic-bezier(.2,.8,.2,1) backwards}
+    .ptile.in:nth-of-type(2){animation-delay:.06s} .ptile.in:nth-of-type(3){animation-delay:.12s} .ptile.in:nth-of-type(4){animation-delay:.18s}
+    :is(.ptile.in, .pdetail) .ppc{animation:ptdeal .42s calc(.2s + var(--i, 0) * 70ms) cubic-bezier(.2,.8,.2,1) backwards}
+    .ptile.in .ppchip{animation:ptspin .75s .75s cubic-bezier(.2,.8,.2,1) backwards}
+    .pdetail .ppchip{animation:ptspin .75s .7s cubic-bezier(.2,.8,.2,1) backwards}
+    .pdetail .ppchip + .ppchip{animation-delay:.85s}
+    :is(.ptile.in, .pdetail) .ppsheet.front i.in{animation:ptcell .3s calc(.3s + var(--d, 0) * 22ms) ease-out backwards}
+    :is(.ptile.in, .pdetail) .ppsheet.back{animation:ptfan .55s .15s cubic-bezier(.2,.8,.2,1) backwards}
+    :is(.ptile.in, .pdetail) .ppline .ln{animation:ptwipe 1.1s .25s ease-out both}
+    :is(.ptile.in, .pdetail) .ppline .ar{opacity:0; animation:ptfade .6s .8s ease-out forwards}
+    :is(.ptile.in, .pdetail) :is(.ppdot, .ppbub){opacity:0; animation:ptfade .35s 1.2s ease-out forwards}
+    .pdetail .ppbt i{transform-origin:left; animation:ptgrow .7s .45s cubic-bezier(.2,.8,.2,1) backwards}
+    .pdetail{animation:ptopen .22s ease-out both}
+    .ptile{transition:transform .12s}
+  }
+  @keyframes ptin{from{opacity:0; transform:translateY(10px) scale(.97)} to{opacity:1; transform:none}}
+  @keyframes ptdeal{from{opacity:0; transform:translateY(-45%) rotate(-10deg) scale(.85)}}
+  @keyframes ptspin{from{opacity:0; transform:rotate(-300deg) scale(.4)}}
+  @keyframes ptcell{from{opacity:0; transform:scale(.2)}}
+  @keyframes ptfan{from{opacity:0; transform:translateY(2%)}}
+  @keyframes ptgrow{from{transform:scaleX(0)}}
+  /* The line draws itself as a wipe from the left. Dashes did it before, and a non-scaling stroke lays
+     its dashes out on screen while pathLength scales them by the path's own length: in the panel,
+     drawn larger than its viewBox, the line stopped short of the new high and its dot. */
+  @keyframes ptwipe{from{clip-path:inset(-20% 100% -20% -5%)} to{clip-path:inset(-20% -5% -20% -5%)}}
+  @keyframes ptfade{from{opacity:0} to{opacity:1}}
+  @keyframes ptopen{from{opacity:0; transform:translateY(-6px)} to{opacity:1; transform:none}}
+
+  /* The price: the App Store's own, big, and beside it the two ticks that say what it is. */
+  /* The ticks beside the price, one row. A storefront's long price is set smaller (.long from 8
+     characters, .xlong from 9: Rp 249.000, COP 64.900; paintPrice), so the ticks keep one line each
+     beside it; a price wider still puts the ticks under it, whole, never a tick word cut off at the
+     screen's edge (it was "Sin suscripción" at 320pt with pesos). Characters are not width: R$ 89,90
+     and 69,99 zł are short and wide, and COP 64.900 or CHF 15.00 were too wide even set smaller, so a
+     tick broke ("Not a / subscription") and slid under the buy button. So a tick never breaks (nowrap),
+     and fitPrice() sets the price a pixel smaller until both ticks fit beside it (build 14 check). */
+  .propricebox{display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin:0 4px 10px}
+  .proprice{margin:0}
+  .proprice b{display:block; font-family:var(--num); font-size:46px; line-height:1; font-weight:800; letter-spacing:-.025em; color:var(--text);
+    text-shadow:0 0 28px rgba(var(--accent-rgb),.35)}
+  .proprice.long b{font-size:36px}
+  .proprice.xlong b{font-size:31px}
+  .proterms{flex:1 1 0; list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px; min-width:min-content}
+  .proterms li{position:relative; padding-left:24px; font-size:16px; font-weight:650; line-height:1.25; white-space:nowrap}
+  .proterms li::before{content:''; position:absolute; left:5px; top:1px; width:5px; height:11px; border:solid var(--accent);
+    border-width:0 2.5px 2.5px 0; transform:rotate(45deg)}
+  .proown{margin:4px 4px 0; font-size:13.5px; line-height:1.45; color:var(--dim); text-wrap:pretty}
+  .proproof{margin:4px 4px 0; font-size:13.5px; line-height:1.45; color:var(--dim); text-wrap:pretty}
   .profreego{margin:12px 4px 0; font-size:14px}
   #tab-pro .linkish{color:var(--text); text-decoration-color:var(--dim)}
-  .profree{margin:12px 4px 0; line-height:1.5}
+  .profree{margin:12px 4px 0; line-height:1.5; text-wrap:pretty}   /* no last word alone ("resto." in pt-BR at 440pt) */
   #proBuyNote{margin:14px 4px 0}
   #proCodePanel{margin-top:14px}
   /* Down to the screen's edge, under the tab bar's layer (20): the bar is translucent, and over the
@@ -318,25 +617,53 @@
   .profoot .btn{min-height:52px}
   #tab-pro .profoot .linkish{display:block; margin:2px auto 0; padding:12px 16px; min-height:44px; color:var(--dim); font-size:14px}
   body.typing .profoot{display:none}
+  /* Short screens (an SE, Display Zoom): the promise smaller and the tiles wider still, so both rows
+     and the price sit above the foot there too, when the promise takes two lines. */
+  @media (max-height:700px){
+    .propromise{font-size:22px; margin-bottom:10px}
+    .ptile{aspect-ratio:1.4}
+    .ptl{min-height:34px; font-size:14.5px}
+    .progrid{gap:8px; margin-bottom:12px}
+    .proprice b{font-size:40px}
+    .proprice.long b{font-size:32px}
+    .proprice.xlong b{font-size:29px}
+    .proterms li{font-size:15px}
+  }
+  /* The shortest screens (an SE with Display Zoom, 320x568): no promise line, so the price and its two
+     ticks sit above the fixed foot (with it they were under the foot, 447 against 398). The header
+     already says Pro, and "One-time purchase" and "Not a subscription" carry the message. */
+  @media (max-height:600px){ .propromise{display:none} }
+  /* A 320pt screen (Display Zoom): the price and its ticks still one row, so on a zoomed mini with its
+     safe areas both ticks sit above the foot. */
+  @media (max-width:359px){
+    .propricebox{column-gap:11px}
+    .proprice b{font-size:35px}
+    .proprice.long b{font-size:27px}
+    .proprice.xlong b{font-size:23px}
+    .proterms li{font-size:14px; padding-left:21px}
+    .proterms li::before{left:4px}
+  }
+  /* The tallest phones (900pt and more): the promise, the names and the price grow into the room. */
+  @media (min-height:900px){
+    .propromise{font-size:31px; margin-bottom:18px}
+    .ptl{font-size:17px; min-height:44px}
+    .progrid{gap:12px; margin-bottom:22px}
+    .proprice b{font-size:52px}
+    .proterms li{font-size:17px}
+    .proown,.proproof{font-size:15px}
+    .profreego{font-size:15.5px}
+  }
   /* ---- the PRO pill by the gear (free tier only), and Home's Pro card (1.1) ----
      The pill is a 44pt button around a small accent pill; on the Pro screen itself it steps away
-     (the buy button is that screen's only teal). */
+     (the buy button is that screen's only teal). Build 12 (David 11-20, "very clear what things are
+     clickable"): an outline reading "PRO ›", an action that opens a screen, where the filled pill
+     read as a badge saying you already had Pro. The › is drawn (#navPro span::after, at the end). */
   .propill{background:none; border:0; padding:0; margin:-8px -6px -8px 0; min-width:44px; min-height:44px; display:flex; align-items:center; justify-content:center}
-  .propill span{display:block; background:var(--accent); color:#101114; font-size:11px; font-weight:800; letter-spacing:.07em; line-height:1; padding:5px 8px 5px 9px; border-radius:99px}
+  .propill span{display:flex; align-items:center; background:none; color:var(--accent); box-shadow:inset 0 0 0 1.5px rgba(var(--accent-rgb),.7); font-size:11px; font-weight:800; letter-spacing:.07em; line-height:1; padding:5px 8px 5px 10px; border-radius:99px}
   body:has(#tab-pro:not([hidden])) .propill{visibility:hidden}
   /* A 320pt screen (Display Zoom on an SE) has no room for the count beside the pill and the gear:
      "sample data" wrapped the title onto two lines. The free player's count gives way to the pill. */
   @media (max-width:359px){ header:has(#navPro:not([hidden])) #count{display:none} }
-  /* Short screens (an SE, Display Zoom): the Pro screen tightens so more of it sits above the foot. */
-  @media (max-height:700px){
-    .propromise{font-size:23px; margin-bottom:10px}
-    .proben summary{min-height:56px; padding-top:7px; padding-bottom:7px}
-    .proben .pbt b{font-size:15px}
-    .proben .pbt i{font-size:12.5px}
-    .pv{width:50px; height:40px; padding:5px}
-    .proprice b{font-size:32px}
-    .probens{margin-bottom:12px}
-  }
   .procard{display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid transparent; border-radius:18px;
     padding:12px 8px 12px 15px; margin-bottom:10px; cursor:pointer}
   .procard .pcmain{flex:1; min-width:0}
@@ -347,21 +674,6 @@
     border:1.5px solid rgba(var(--accent-rgb),.6); font-size:15px; font-weight:650}
   .procard.moment{border-color:rgba(var(--accent-rgb),.45); background:rgba(var(--accent-rgb),.07); padding-right:0}
   .procard .pcx{flex:0 0 40px; align-self:stretch; min-height:44px; background:none; border:0; color:var(--dim); font-size:22px; line-height:1; margin-left:-4px}
-  /* The Pro screen on the tallest phones (the Plus and Pro Max, 900pt and more): the screen was
-     drawn to fit 390x844 with nothing to scroll, which left ~120pt of empty dark above the fixed
-     button on a Pro Max. The rows, previews, price and lines grow into it (David, 2026-11-01:
-     "make sure we use the pro sizing"); the button stays where it is. */
-  @media (min-height:900px){
-    .propromise{font-size:31px; margin-bottom:18px}
-    .proben summary{min-height:80px; padding:14px 14px 14px 15px; gap:15px}
-    .proben .pbt b{font-size:17.5px}
-    .proben .pbt i{font-size:14.5px}
-    .pv{width:68px; height:54px; padding:7px}
-    .proprice b{font-size:46px}
-    .proprice span{font-size:16.5px}
-    .proown,.proanchor,.proproof{font-size:15px}
-    .profreego{font-size:15.5px}
-  }
   /* ---- first run: three picture cards (1.1) ----
      A picture, one headline and one line each (app-boot.js SLIDES). The pictures wear the looks of
      the screens they show (Home's felt for Today's hand, Cards' grid, the readback, the Table's
@@ -382,7 +694,7 @@
     background:radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.10), rgba(255,255,255,0) 60%),
       radial-gradient(140% 120% at 50% 0%, #1d6a48 0%, #155a3c 40%, #0f4430 75%, #0c3727 100%);
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), inset 0 -18px 30px rgba(0,0,0,.18), 0 4px 16px rgba(0,0,0,.4)}
-  #intro .ifelt .dspot{font-size:14px; text-align:center; line-height:1.4; text-wrap:balance}
+  #intro .ifelt .dspot{font-size:17px; text-align:center; line-height:1.35; text-wrap:balance}
   #intro .ifelt .dspot b{color:#fff}
   #intro .ifelt .dhand{display:flex; flex-direction:column; align-items:center; margin:10px 0}
   #intro .ifelt .hole{display:flex; gap:8px; justify-content:center}
@@ -390,7 +702,7 @@
     padding:6px 10px; background:var(--face); color:var(--face-ink); border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,.45), inset 0 -2px 0 rgba(0,0,0,.07)}
   #intro .ifelt .pc .suit-s{color:var(--face-ink)} #intro .ifelt .pc .suit-h{color:var(--face-h)}
   #intro .ifelt .pc .suit-d{color:var(--face-d)} #intro .ifelt .pc .suit-c{color:var(--face-c)}
-  #intro .ifelt .dq{text-align:center; font-size:13px; color:rgba(238,245,240,.74); margin:8px 0 0}
+  #intro .ifelt .dq{text-align:center; font-size:17px; color:rgba(238,245,240,.82); margin:8px 0 0}
   #intro .ifelt .dbtns{display:flex; gap:10px}
   #intro .ifelt .act{flex:1; display:flex; align-items:center; justify-content:center; min-height:44px; border-radius:14px;
     font-size:17px; font-weight:700; background:var(--card2); color:var(--text)}
@@ -400,6 +712,9 @@
   #intro .ifelt .act[data-ia]{pointer-events:auto; cursor:pointer; -webkit-tap-highlight-color:transparent}
   #intro .ifelt .act.picked{box-shadow:0 0 0 2.5px #fff}
   #intro .ifelt .dq.ans{color:#fff; font-weight:600; text-wrap:balance}   /* the size stays each step's .dq size */
+  /* Card 1's answer, the reading sizes of the 1.2 pass: the question and the verdict at 17px (above), and
+     under the verdict the seat that turns the answer at 15px. Each height tier keeps the two apart. */
+  #intro .ifelt .iturn{text-align:center; font-size:15px; line-height:1.35; color:#eef5f0; margin:4px 0 0; text-wrap:balance}
   /* 2. Cards: the stack chips over the 13×13 grid (Study's .sel, .grid13, .lg). The chips take the
      card's width (on a 320pt phone, narrower ones put the lock over "bb"); the grid is sized to the
      phone's height. */
@@ -436,7 +751,8 @@
     #intro .ifelt .dhand{margin:18px 0}
     #intro .ifelt .hole{gap:12px}
     #intro .ifelt .pc{font-size:44px; padding:12px 16px; border-radius:14px}
-    #intro .ifelt .dq{font-size:15px; margin-top:12px}
+    #intro .ifelt .dq{font-size:17px; margin-top:12px}
+    #intro .ifelt .iturn{font-size:15px; margin-top:6px}
     #intro .ifelt .act{min-height:56px; font-size:20px; border-radius:16px}
     #intro .ichart{max-width:420px; padding:16px; border-radius:22px}
     #intro .ichart .sel span{font-size:14px; padding:8px 0}
@@ -461,7 +777,8 @@
     #intro .ifelt .dhand{margin:26px 0}
     #intro .ifelt .hole{gap:16px}
     #intro .ifelt .pc{font-size:60px; padding:16px 22px; border-radius:16px}
-    #intro .ifelt .dq{font-size:16.5px; margin-top:14px}
+    #intro .ifelt .dq{font-size:19.5px; margin-top:14px}
+    #intro .ifelt .iturn{font-size:17px; margin-top:8px}
     #intro .ifelt .act{min-height:66px; font-size:22px; border-radius:18px}
     #intro .ipanel{padding:20px 20px 22px; border-radius:22px}
     #intro .ipanel+.ipanel{margin-top:18px}
@@ -494,19 +811,24 @@
   /* A milestone card on Home (§3): a route row with its own dismiss, outlined so it reads as
      news rather than as one more route. */
   .mscard{display:flex; align-items:stretch; background:var(--card); border:1px solid rgba(var(--accent-rgb),.32); border-radius:18px; margin-bottom:10px}
-  #homeRoutes .mscard .big{flex:1; min-width:0; margin:0; background:none; border:0; padding-right:4px}
-  .mscard .msx{flex:0 0 46px; min-height:44px; background:none; border:0; color:var(--dim); font-size:22px; line-height:1; border-radius:0 18px 18px 0}
+  #homeRecords .mscard .big{flex:1; min-width:0; min-height:62px; margin:0; background:none; border:0; padding-right:4px}   /* 62 + its card's 1px border: a row's 64 */
+  .mscard .msx{flex:0 0 44px; min-height:44px; background:none; border:0; color:var(--dim); font-size:22px; line-height:1; border-radius:0 18px 18px 0}
   /* Inline padding widens the hit area to ~44pt without moving the line: vertical padding
      on an inline box never changes the line box, and the negative margin cancels the rest. */
   .linkish{background:none;border:0;color:var(--accent);font-size:inherit;padding:14px 4px;margin:-14px -4px;text-decoration:underline}
   /* A glossary term (app-core term()): a dotted underline that a tap opens into its meaning,
      inline, in the sentence it belongs to (§4b). Same padding trick as .linkish for the hit
-     area; the meaning wraps with the text and keeps its tint across lines. */
-  .term{color:inherit; cursor:pointer; text-decoration:underline dotted; text-decoration-color:var(--accent);
-    text-decoration-thickness:1.5px; text-underline-offset:3px; padding:14px 0; margin:-14px 0}
+     area; the meaning wraps with the text and keeps its tint across lines. Drawn in the accent
+     colour, so it reads as something to tap (1.2, audit P06: a faint underline was the only cue);
+     a surface that needs a lighter accent for contrast sets --term (the felt). The meaning opens
+     at 15px or more, whatever the sentence's size. */
+  .term{color:var(--term, var(--accent)); cursor:pointer; text-decoration:underline dotted; text-decoration-color:currentColor;
+    text-decoration-thickness:1.5px; text-underline-offset:3px; padding:14px 10px; margin:-14px -10px}
+  /* The band runs 10px past each side as well (1.2 RC, Pm9: "SB" was 22px wide to hit, "FD" 17px), so
+     a two-letter seat reaches about 44px; the negative margin keeps the text where it was. */
   .term[aria-expanded="true"]{text-decoration-style:solid}
   .term:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
-  .termdef{font-weight:400; font-style:normal; font-size:.92em; color:var(--text); background:rgba(var(--accent-rgb),.13);
+  .termdef{font-weight:400; font-style:normal; font-size:max(15px, .92em); color:var(--text); background:rgba(var(--accent-rgb),.13);
     border-radius:6px; padding:1px 6px; margin-left:4px; -webkit-box-decoration-break:clone; box-decoration-break:clone}
   /* "Share as text" under a share button (Table): the picture is the default, the plain text
      one tap away. Centred under the button it belongs to, clear of the next one. */
@@ -578,6 +900,16 @@
   #progRoutes{margin-bottom:12px}
   #progRoutes .big{padding-top:10px; padding-bottom:10px; margin-bottom:8px}
   #progRoutes .big:last-child{margin-bottom:0}
+  /* Two reading sizes on Progress's windows and on its free page (the 1.2 first-use pass): 17px for
+     a title or the first panel's line, 15px for what sits under them. The free Your game row carries
+     the lock, a CSS mask as the Library's, so the free page holds no digits of its own (it is
+     scanned for amounts). */
+  #progRoutes .big b{font-size:17px} #progRoutes .big i{font-size:15px}
+  #progMoney.lockd .prognote,#progMoney.lockd .mini,#progMoney.lockd .split .nm,#progMoney.lockd .split .sub{font-size:15px}
+  #progFree .pfl{font-size:17px; font-weight:600; color:var(--text); margin:0; line-height:1.4}
+  #progRoutes .lkm{display:inline-block; width:9px; height:11px; margin-left:8px; background:currentColor; opacity:.55;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14'%3E%3Crect x='1.5' y='6' width='9' height='7' rx='1.6'/%3E%3Cpath d='M3.6 6V4.3a2.4 2.4 0 0 1 4.8 0V6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat;
+            mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14'%3E%3Crect x='1.5' y='6' width='9' height='7' rx='1.6'/%3E%3Cpath d='M3.6 6V4.3a2.4 2.4 0 0 1 4.8 0V6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat}
   /* ---- study: reference pages ---- */
   .refrow{display:grid; grid-template-columns:1fr 1fr; gap:10px}
   .refrow a{display:flex; flex-direction:column; justify-content:center; gap:3px; text-decoration:none;
@@ -640,15 +972,11 @@
   /* Locked content shows its headlines (CLAUDE.md): on the free tier a Pro page is its title and
      a lock, nothing else. Every Pro page carries data-pro; test_app checks that. */
   /* Drill on the free tier (LAUNCH_PLAN §2): preflop opens, ten 3-bet spots a day and your own
-     hands answer for real; any other spot is a live preview whose answers are dimmed and open
-     the Pro screen (study.js sets .lockspot per spot). The filter is Pro; the stats show. */
-  #studyDrill.lockspot #drillBtns{opacity:.45}
+     hands answer for real; any other spot is a live preview whose answers open the Pro screen
+     (study.js sets .lockspot per spot). They were dimmed to .45 and read as dead buttons; since
+     build 12 they stay at full strength with a lock in each corner (the affordance block at the
+     end of this sheet). The filter is Pro; the stats show. */
   #studyDrill.preview #drillOptsBtn,#studyDrill.preview #drillOpts{display:none}
-  /* Drill's lock is one strip, like the flagged-hands card's empty state, so the answer
-     buttons stay above the tab bar on a 667pt phone. The Library keeps the full panel. */
-  #studyLock.slim .panel{padding:11px 14px}
-  #studyLock.slim h3,#studyLock.slim .emptycta{display:none}
-  #studyLock.slim .prognote{margin:0}
   #drillSpot .fctr{font-size:12.5px; color:var(--dim); margin-top:4px}
   .fbhead .fbsub{display:block; font-size:14px; font-weight:500; color:var(--text); line-height:1.45; margin-top:4px}
   .fbcap{text-align:center; margin:-4px 0 12px; line-height:1.5}
@@ -673,6 +1001,50 @@
   #libCourse .libitem b::before{content:counter(ch) " · "; color:var(--accent)}
   #studyLib.locked #libCourse .libitem[data-pro] b{display:block; position:relative; padding-right:22px}
   #studyLib.locked #libCourse .libitem[data-pro] b::after{position:absolute; right:0; top:50%; margin:-5.5px 0 0}
+  /* ---- Study, 1.2 (David 11-16) ----
+     Two reading sizes on Practice, Charts and Guides: 17px for the line you act on (the spot, the
+     question, the tapped hand, a guide's title) and 15px for second lines, reasons, counts and notes. */
+  #segStudy button{font-size:15px}
+  #drillSpot{font-size:17px; line-height:1.4}
+  #drillSpot .term{white-space:nowrap}   /* "the hijack" never splits across two lines */
+  #drillSpot .rep,#drillSpot .fctr,#drillSpot .srow,#drillSpot .shead{font-size:15px}
+  #drillQ{font-size:17px; color:var(--text)}
+  #studyDrill .fbhead .fbsub,#studyDrill .fbwhy,#studyDrill .statline,#studyDrill .reset,#studyDrill .fbcap,#studyDrill .fbguide,#studyDrill .statdet summary{font-size:15px}
+  #studyDrill .fbwhy{line-height:1.45}
+  #studyDrill .fbwhy .fbreason{display:block; color:var(--text); margin-bottom:6px}
+  /* What the free tier gets, one line under the stats (it sat over the hand as a panel). */
+  #drillStats .freeline{margin:8px 0 0; font-size:15px; color:var(--dim); line-height:1.45}
+  /* The free taste: today's one hand from Pro's after-the-flop practice, or the preview once it is used. */
+  #drillSpot .tastetag{display:inline-block; margin:0 0 8px; padding:5px 10px; border-radius:10px; font-size:15px; font-weight:650;
+    line-height:1.35; color:var(--accent); background:rgba(var(--accent-rgb),.14)}
+  #drillSpot .tastetag.used{display:block; font-weight:500; color:var(--dim); background:var(--card2)}
+  /* The mode chips at 15px, with "1 free today" under Flop while today's free hand is unused: tighter
+     sides so the five still fit (under 390pt it reads "1 free"; under 360pt "Full hands" reads "Hands"). */
+  .sel.modes{gap:4px} .sel.modes button{font-size:15px; padding:0 6px}
+  .sel.modes .mfree{display:block; font-size:15px; font-weight:650; color:var(--accent); line-height:1.15}
+  .sel.modes .mfree .mw{display:inline} .sel.modes .mfree .mn{display:none}
+  @media (max-width:389px){ .sel.modes .mfree .mw{display:none} .sel.modes .mfree .mn{display:inline} }
+  #drillQ .minelast{margin-top:6px; font-size:15px; color:var(--dim)}
+  /* Your own hand, replayed: the line at 15px, and a story in words in the text face (P37). */
+  #studyDrill .street .ln,#studyDrill .minepos,#studyDrill .readback.minerb,#studyDrill .minibtn{font-size:15px}
+  #studyDrill .street.words,#studyDrill .street.words .st{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+  /* Charts: a tapped cell, large, under the grid (P31). */
+  .cellread{margin:6px 0 8px; min-height:48px; font-size:17px; line-height:1.4; color:var(--text)}
+  .cellread.hint{font-size:15px; color:var(--dim)}
+  .cellread .ch{font-size:21px}
+  .cellread .ca{padding:1px 7px; border-radius:7px; background:var(--card2); color:var(--text)}
+  .cellread .ca.in{background:var(--accent); color:#14161b} .cellread .ca.tb{background:#e0703e; color:#1a0d06} .cellread .ca.cl{background:var(--green); color:#0c1410}
+  .g13[data-sel]{outline:2px solid var(--text); outline-offset:1px; position:relative; z-index:1}
+  #cardGrid .lg,#studyCard .sel button,#studyCard .sel .sl,#cardMeta,#cardRef summary{font-size:15px}
+  /* Guides: the four free guides numbered 1 to 4 (a counter, as the course is) and ticked once opened (P80). */
+  #libStart{counter-reset:gd}
+  #libStart .libitem[href^="learn-"]{counter-increment:gd}
+  #libStart .libitem[href^="learn-"] b::before{content:counter(gd) " · "; color:var(--accent)}
+  #libStart .libitem.done b::after{content:''; display:inline-block; width:5px; height:10px; margin:0 2px 3px 10px;
+    border:solid var(--accent); border-width:0 2.5px 2.5px 0; transform:rotate(45deg)}
+  #libStart .libitem:not(.done) .gread{display:none}
+  #studyLib .libitem b{font-size:17px}
+  #studyLib .libitem span,#studyLib .libitem em{font-size:15px}
   .minitog:active{background:var(--card2)}
   /* 40pt to look at, 44pt to hit (review V9): an invisible band 2pt above and below, so the
      Log form's height, and what clears the keyboard on the SE, does not move. The saved card's
@@ -680,6 +1052,8 @@
   .minitog,.seg.viewseg button,#savedCard button{position:relative}
   .minitog::after,.seg.viewseg button::after,#savedCard button::after{content:''; position:absolute; left:0; right:0; top:50%; height:44px; margin-top:-22px}
   .seg.viewseg{overflow:visible}
+  /* One word a side: never break it (a CJK label like クイック would break mid-word). */
+  .seg.viewseg button{white-space:nowrap}
   .minitog.on{color:var(--accent); background:rgba(var(--accent-rgb),.16)}
   .styletog{display:inline-flex; gap:4px; margin-left:auto}
   .prevline{display:block; background:var(--card2); border:1px solid transparent; border-radius:10px;
@@ -696,9 +1070,9 @@
      tab; .g-only / .q-only parts show in one view only — the fields themselves are shared. */
   #tab-log.guided .q-only,#tab-log.quick .g-only{display:none !important}
   .viewrow{display:flex; align-items:center; justify-content:space-between; gap:10px}
-  .viewrow .mini{min-width:0}
+  .viewrow .mini{min-width:0; font-size:15px}   /* the switch and its line at 15px in both views (1.2 RC, Pm5) */
   .seg.viewseg{flex:0 0 auto; min-height:0}
-  .seg.viewseg button{height:40px; padding:0 14px; font-size:13px}
+  .seg.viewseg button{height:40px; padding:0 14px; font-size:15px}
   /* Guided gives the game toggle its own row ("Tournament" doesn't fit a third of a phone),
      puts the stack under the cards and the replay toggle under the result. */
   #gameCol{flex:0 0 34%}
@@ -712,9 +1086,36 @@
   #tab-log.guided #flagBtn{flex-basis:100%; height:auto; min-height:46px; padding:10px 14px; white-space:normal;
     text-align:left; line-height:1.35; font-weight:500}
   #tab-log.guided #flagBtn b{font-weight:700}
-  .posrow{display:flex; align-items:center; gap:10px; margin-top:8px}
-  .posrow .mini{flex:1; line-height:1.4}
-  #posHelp{flex:0 0 auto; width:44px; padding:0; font-size:15px; font-weight:700}
+  .posrow{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px}
+  .posrow .mini{flex:1 1 190px; min-width:0; line-height:1.4}
+  /* The table picture's switch (build 12, David 11-20: "very clear what things are clickable"): its
+     name in words, "Hide table" or "Show table", drawn as the app's other show/hide buttons (.disc:
+     a chevron, the tint while open), where a bare "?" read as help. When it would leave the line under 190px (a
+     narrow phone, a long language: a seat's line ran to six lines beside it in Japanese at 375), it
+     takes its own row, at the right, over the picture. */
+  #posHelp{flex:0 0 auto; margin-left:auto; white-space:nowrap}
+  #posHelp:active{background:rgba(var(--accent-rgb),.28)}
+  /* Guided's seats in plain words, each code small under its word (David 11-16, P21); Quick shows
+     the code alone, as before. Both views are 44px tall at the least (P83: 42.5). */
+  .pos{min-height:44px}
+  #tab-log.guided .pos{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    min-height:54px; padding:6px 2px; color:var(--text); font-size:15px; font-weight:600; line-height:1.15}
+  #tab-log.guided .pos .sc{font:600 12px/1 ui-monospace,Menlo,monospace; color:var(--dim)}
+  #tab-log.guided .pos.on,#tab-log.guided .pos.on .sc{color:var(--accent)}
+  /* Guided reads at two sizes (David 11-16, for tired eyes): each step's question at 17px, the
+     lines under it and the buttons at 15px. Quick keeps its compact labels. */
+  #tab-log.guided #handPanel .lab{font-size:17px; font-weight:600; color:var(--text)}
+  #tab-log.guided #handPanel .lab.wtlit{color:var(--accent)}
+  #tab-log.guided #handPanel .lab .hint{font-size:15px; font-weight:400; color:var(--dim)}
+  #tab-log.guided .posrow .mini,#tab-log.guided #effHint,#tab-log.guided .boardrow .mini,#tab-log.guided #posFig .mini,
+  #tab-log.guided #handPanel .minitog,#tab-log.guided #flagBtn,#tab-log.guided #segWL button,#tab-log.guided .wt,
+  #tab-log.guided .wt .wtskip{font-size:15px}
+  /* At 15px the board hint takes its own line under its button; with the keyboard up it steps aside
+     (like #wtAct), so the readback keeps the room the cap on #action counts on (measured at 375x667:
+     the row is the button alone, 12px shorter than the 13px hint beside it was). */
+  #tab-log.guided .boardrow{flex-wrap:wrap}
+  #tab-log.guided .boardrow .mini{flex-basis:100%}
+  body.typing #tab-log.guided .boardrow .mini{display:none}
   #actionLab{display:flex; align-items:center; justify-content:space-between; gap:8px;
     scroll-margin-top:calc(70px + env(safe-area-inset-top))}
   /* Quick: the token, and the plain word small beneath it. 10px at the least (8.5px could not
@@ -761,18 +1162,26 @@
   /* Quick's readback: one line, the street being tapped, right under the box (2026-10-15). */
   #tab-log.quick #readback{margin-top:6px; padding:6px 10px; font-size:13px}
   #tab-log.quick #readback .rbcap{display:none}
-  /* The "?" table: eight seats round an oval, drawn from the app's own chips. */
-  .tfig{position:relative; height:172px; margin:10px 0 4px}
+  /* The seat table (shown by default since build 12; it was behind a "?"): eight seats round an
+     oval, drawn from the app's own chips. Since 11-16 each
+     chair is a button that picks its seat (P21): its word over its code, as on the seat buttons,
+     and 44pt to hit with a band no taller to look at. */
+  .tfig{position:relative; height:196px; margin:10px 0 4px}
   .tfelt{position:absolute; inset:26px 17%; border-radius:999px; background:rgba(var(--accent-rgb),.06);
     border:1.5px solid rgba(var(--accent-rgb),.22); display:flex; align-items:center; justify-content:center;
     font-size:12px; color:var(--dim); text-align:center; padding:0 12px}
-  .tseat{position:absolute; transform:translate(-50%,-50%); background:var(--card2); border-radius:8px;
-    padding:5px 7px; font-size:12px; font-weight:700; color:var(--dim); white-space:nowrap}
-  .tseat.on{color:var(--accent); background:rgba(var(--accent-rgb),.16)}
+  .tseat{position:absolute; transform:translate(-50%,-50%); background:var(--card2); border:0; border-radius:8px;
+    display:flex; flex-direction:column; align-items:center; gap:2px; min-width:44px; padding:5px 7px;
+    font-family:inherit; font-size:13px; font-weight:600; line-height:1.1; color:var(--text); white-space:nowrap}
+  .tseat .sc{font:600 11px/1 ui-monospace,Menlo,monospace; color:var(--dim)}
+  .tseat::after{content:''; position:absolute; left:0; right:0; top:50%; height:44px; margin-top:-22px}
+  .tseat.on,.tseat.on .sc{color:var(--accent); background:rgba(var(--accent-rgb),.16)}
+  .tseat.on .sc{background:none}
   .tdealer{position:absolute; transform:translate(-50%,-50%); width:20px; height:20px; border-radius:99px;
     background:var(--face); color:var(--face-ink); font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center}
   #posFig .mini{margin:0; line-height:1.45}
   #posFig .mini+.mini{margin-top:6px}
+  #posFig .figtap{margin-top:10px}
   /* Guided's action box takes plain sentences, so it reads in the app's own face. */
   #tab-log.guided #action{font-family:inherit}
   /* The action box grows with its text (fitAction) to six lines of 20px, then scrolls. On a short
@@ -813,18 +1222,20 @@
   /* Lit by the tour, the flag gets the hint's own left bar: a full accent border read as "on". */
   #flagBtn.wtlit{box-shadow:inset 3px 0 0 var(--accent)}
   #wtCard{border:1px solid rgba(75,208,94,.35); border-radius:14px; padding:12px 14px; margin-bottom:10px;
-    background:rgba(75,208,94,.08); font-size:14px; line-height:1.45; scroll-margin-top:calc(60px + env(safe-area-inset-top))}
+    background:rgba(75,208,94,.08); font-size:15px; line-height:1.45; scroll-margin-top:calc(60px + env(safe-area-inset-top))}
+  /* Its first line is the Saved strip's, View included (P63), so it is drawn the same way. */
+  #wtCard .wtsum{display:flex; align-items:center; gap:8px}
   #wtCard .wtsum b{color:var(--green)}
-  #wtCard .rbcap{font-size:12px; color:var(--dim); margin:10px 0 4px}
-  #wtCard .readback{margin-top:0}
-  #wtCard code{word-break:normal; overflow-wrap:anywhere}   /* wrap at the spaces, not inside a card */
-  #wtCard .wtwords{margin:8px 0 0; line-height:1.45}
-  #wtCard .wteg{margin:0 0 4px; line-height:1.45}
+  #wtCard .wtsum button{margin-left:auto; background:var(--card2); border:0; color:var(--text);
+    border-radius:9px; padding:7px 13px; font-size:15px; font-weight:500}
+  #wtCard .rbcap{font-size:15px; color:var(--dim); margin:12px 0 4px}
+  #wtCard .readback{margin-top:0; font-size:15px}
+  #wtCard code{word-break:normal; overflow-wrap:anywhere; font-size:15px}   /* wrap at the spaces, not inside a card */
+  #wtCard .wteg{margin:0 0 4px; line-height:1.45; font-size:15px}
   #wtCard code+.wteg{margin:4px 0 0}
-  #wtCard .wtfoot{display:flex; align-items:center; gap:10px; margin-top:12px}
-  #wtCard .wtfoot span{flex:1; min-width:0; font-weight:600}
-  #wtCard .wtfoot button{flex:none; min-height:44px; padding:0 16px; border:0; border-radius:10px;
-    background:var(--card2); color:var(--text); font-size:14px; font-weight:600}
+  #wtCard .wtfoot{display:flex; justify-content:flex-end; margin-top:12px}
+  #wtCard .wtfoot button{flex:none; min-height:44px; padding:0 18px; border:0; border-radius:10px;
+    background:var(--card2); color:var(--text); font-size:15px; font-weight:600}
   .fbhead{text-align:center; font-size:18px; font-weight:700; padding:8px 0 4px}
   .fbhead.good{color:var(--green)} .fbhead.bad{color:var(--red)} .fbhead.mix{color:var(--accent)}
   .fbwhy{text-align:center; font-size:13.5px; color:var(--text); margin-bottom:12px}
@@ -894,7 +1305,7 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
   @media (prefers-reduced-motion: reduce){ .sessline .live,#liveBar .livedot{animation:none} .btn:active{transform:none} }
   .sesstime{font-family:var(--num); font-size:clamp(27px, 8.5vw, 36px); font-weight:700; font-variant-numeric:tabular-nums; margin:6px 0 2px; letter-spacing:-.02em}
-  .sessmeta{color:var(--dim); font-size:13px; margin-bottom:12px}
+  .sessmeta{color:var(--dim); font-size:15px; margin-bottom:12px}
   .sesscard .btn{width:100%}
   .pushhd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
   .pushhd h2{margin:0; font-size:17px; font-weight:650; letter-spacing:-.012em; color:var(--text); min-width:0; text-align:center; line-height:1.25}
@@ -907,53 +1318,54 @@
   #liveBar .cl{font-family:var(--num);font-weight:700;font-variant-numeric:tabular-nums}
   #liveBar .ch{margin-left:auto;color:var(--dim)}
   #sessSetup{margin-bottom:18px}
+  /* The session card, used at the table every trip, at the result form's 15px: its labels, its line
+     and the running count (1.2 RC, Pm5/Pm6); Guided's full-width Cash / Tournament too (Quick's is a
+     third of the row at 320pt, and keeps its compact size). "(the blinds)" moves down whole. */
+  #sessPanel .lab,#sessPanel .mini,#tab-log.guided #sessPanel .seg button{font-size:15px}
+  #sessPanel .lab .hint{white-space:nowrap}
   #sessRow{margin-top:4px}
+  #sessRow .sesspast{margin:22px 0 6px; font-size:15px; line-height:1.45}   /* "Already played? Add a past result" */
   .homecard{background:var(--card);border:1px solid transparent;border-radius:20px;padding:18px;margin-bottom:12px;text-align:center}
   .homecard.live{border-color:rgba(75,208,94,.30);background:rgba(75,208,94,.07)}
   .homecard .clock{font-family:var(--num);font-size:clamp(40px, 13vw, 56px);font-weight:700;letter-spacing:-.03em;margin:6px 0 0;font-variant-numeric:tabular-nums}
   .homecard .k{font-size:17px;font-weight:650;letter-spacing:-.012em}
   .homecard .s{color:var(--dim);font-size:14px}
-  /* Home must never scroll — and a 667pt phone (SE 2/3, 8) lost that by a few points, more
-     once the status bar is added. Tighten the Home cards on short screens only. */
+  /* Home used to be held to one screen ("Home must never scroll", 2026-08-27). The 1.2 Home scrolls a
+     little, on purpose (David, 2026-11-16: he chose it knowing so). Short screens still tighten the
+     session card and its clock; the rows and their gaps keep one size at every height (build 13, the
+     spacing below). Under a running session Home is still one screen. */
   @media (max-height:700px){
-    #tab-home .homecard{padding:14px 16px; margin-bottom:10px}
+    #tab-home .homecard{padding:14px 16px}
     #tab-home .homecard .clock{font-size:44px; margin-top:2px}
-    #tab-home .tiles{margin-bottom:8px}
-    #tab-home .tile{padding:11px 14px}
-    #tab-home .tile .v{font-size:22px; margin-top:2px}
     #tab-home .panel{padding:14px; margin-bottom:10px}
-    #tab-home .homecard .btn{padding:12px}
     #tab-home .emptycta{gap:6px}
     #tab-home .emptycta button{padding-top:9px; padding-bottom:9px}
-    #tab-home .big{padding-top:10px; padding-bottom:10px; margin-bottom:8px}
   }
-  /* ---- Home: the session strip, today's hand, Start here (2026-10-12) ----
-     Scoped to #homeSession / #homeDaily / #homeTiles / #homeRoutes: never a bare .pc or .act rule
+  /* ---- Home: today's hand (2026-10-12), the rows (1.2) ----
+     Scoped to #homeSession / #homeDaily / #homeRoutes / #homeRecords / #homeHelp: never a bare .pc or .act rule
      (.pc is also the mix bars' cell and the odds chips). Two height tiers: 860pt and shorter puts the
      question beside the cards; 700pt and shorter (the SE, Display Zoom) tightens the rest. */
-  #homeSession .srow{display:flex; align-items:center; gap:12px; text-align:left; padding:8px 8px 8px 16px; margin-bottom:10px}
-  #homeSession .srow .st{flex:1; min-width:0}
-  #homeSession .srow .k{font-size:16px; white-space:nowrap}
-  #homeSession .srow .s{font-size:13px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  #homeSession .srow .btn{width:auto; flex:none; min-height:44px; padding:0 15px; font-size:15px; border-radius:12px}
   /* Home waits one script for Today’s hand (study.js draws it): a frame without the card, then the rows jumping down, was the first paint. */
   #tab-home.boot{visibility:hidden}
   /* The felt: one deep green lit from the top, the one coloured surface on Home. */
-  #homeDaily{position:relative; border-radius:20px; padding:11px 15px 13px; margin-bottom:10px; color:#eef5f0;
+  /* Type (1.2, audit P07/P45): two reading sizes at every screen height, 17px for the title, the spot,
+     the question and the verdict, 15px for the lesson, the reason, the counts and the notes. */
+  #homeDaily{--term:#9ff0dc; position:relative; border-radius:20px; padding:11px 15px 13px; margin-bottom:10px; color:#eef5f0;
     background:radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,.10), rgba(255,255,255,0) 60%),
       radial-gradient(140% 120% at 50% 0%, #1d6a48 0%, #155a3c 40%, #0f4430 75%, #0c3727 100%);
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), inset 0 -18px 30px rgba(0,0,0,.18), 0 4px 16px rgba(0,0,0,.4)}
   #homeDaily.mini{padding:0}
   #homeDaily .dhd{display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:30px; margin-bottom:6px}
-  #homeDaily .dht{display:flex; align-items:baseline; gap:7px; min-width:0}
-  #homeDaily .dtitle{font-size:15px; font-weight:650; letter-spacing:-.01em; color:#fff; margin:0; white-space:nowrap}
-  #homeDaily .dsub{font-size:12.5px; color:rgba(238,245,240,.74); white-space:nowrap}
-  /* The counts: one line, never more, whatever the numbers (1,234 days in a row · 1,234 right in a row). */
-  #homeDaily .dcount{font-size:12px; color:rgba(238,245,240,.8); margin:-3px 0 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  #homeDaily .dnote{font-size:12.5px; color:rgba(238,245,240,.68); white-space:nowrap}
-  #homeDaily .dspot{font-size:14.5px; text-align:center; line-height:1.45; text-wrap:balance}
+  #homeDaily .dht{display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; min-width:0}   /* a date with no room beside the chips drops under the title (any width, any language) */
+  #homeDaily .dtitle{font-size:17px; font-weight:650; letter-spacing:-.01em; color:#fff; margin:0; white-space:nowrap}
+  #homeDaily .dsub{font-size:15px; color:rgba(238,245,240,.9); white-space:nowrap}
+  /* The count line: one line, never more, whatever the numbers (1,000 played · 1,000 right · 1,000 days
+     in a row); at 320pt a line that long steps down to 13px rather than wrap (the max-width:359px block). */
+  #homeDaily .dcount{font-size:15px; color:rgba(238,245,240,.9); margin:-3px 0 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  #homeDaily .dnote{font-size:15px; color:rgba(238,245,240,.84); white-space:nowrap}
+  #homeDaily .dspot{font-size:17px; text-align:center; line-height:1.4; text-wrap:balance}
   #homeDaily .dspot b{color:#fff}
-  #homeDaily .term{text-decoration-color:rgba(255,255,255,.55)}
+  #homeDaily .dspot + .dverd, #homeDaily .dspot + .fbhead{margin-top:10px}   /* answered: the spot stays above the verdict */
   #homeDaily .termdef{background:rgba(0,0,0,.28); color:#fff}
   #homeDaily .nw{white-space:nowrap}
   /* The drill's paper faces and four-colour inks. */
@@ -964,7 +1376,7 @@
   #homeDaily .pc .suit-d{color:var(--face-d)} #homeDaily .pc .suit-c{color:var(--face-c)}
   #homeDaily .dhand{display:flex; flex-direction:column; align-items:center; margin:9px 0}
   #homeDaily .dhand .pc{font-size:clamp(24px, 7vw, 30px); padding:6px 10px}
-  #homeDaily .dq{text-align:center; font-size:13px; color:rgba(238,245,240,.74); margin:8px 0 0}
+  #homeDaily .dq{text-align:center; font-size:17px; color:rgba(238,245,240,.9); margin:8px 0 0}
   /* The drill's answer colours; Fold is the drill's opaque grey, as heavy as the others. */
   #homeDaily .dbtns{display:flex; gap:10px}
   #homeDaily .dbtns .act{flex:1; min-height:44px; padding:12px 0; border-radius:14px; border:0; font-size:17px; font-weight:700;
@@ -974,53 +1386,60 @@
   #homeDaily .dbtns .act.call{background:var(--green); color:#0c1410}
   #homeDaily .dbtns .act.threebet{background:#e0703e; color:#1a0d06}
   #homeDaily .dbtns .act.jam{background:var(--red); color:#220e0e}
-  /* Answered: the verdict across the card, the small cards beside the chart's sentence. */
-  #homeDaily .fbhead{text-align:left; padding:0; font-size:17px; font-weight:750; line-height:1.25; margin:0 0 7px}
-  #homeDaily .fbhead.good{color:#7ef08f} #homeDaily .fbhead.bad{color:#ff8a80} #homeDaily .fbhead.mix{color:#9ff0dc}
+  /* Answered: the verdict across the card, the small cards beside the chart's sentence. The verdict's
+     words are white; its ✓, ✗ or ≈ keeps the colour (1.2, audit P44: salmon on the felt was 3.2:1). */
+  #homeDaily .fbhead{text-align:left; padding:0; font-size:17px; font-weight:750; line-height:1.25; margin:0 0 7px; color:#fff}
+  #homeDaily .fbhead.good .vm{color:#7ef08f} #homeDaily .fbhead.bad .vm{color:#ff8a80} #homeDaily .fbhead.mix .vm{color:#9ff0dc}
   #homeDaily .fbhead .dim{color:rgba(238,245,240,.7); font-weight:500; font-size:.85em}
   #homeDaily .dres{display:flex; align-items:center; gap:13px; margin:0 0 9px}
   #homeDaily .dres .hole{gap:5px}
   #homeDaily .dres .pc{font-size:22px; padding:5px 8px; border-radius:8px}
-  #homeDaily .dline{flex:1; min-width:0; margin:0; font-size:13.5px; font-weight:500; color:#fff; line-height:1.4; text-wrap:pretty}
-  #homeDaily .dmore{font-size:13.5px; color:rgba(238,245,240,.82); margin:0 0 10px}
+  #homeDaily .dline{flex:1; min-width:0; margin:0; font-size:15px; font-weight:500; color:#fff; line-height:1.4; text-wrap:pretty}
+  #homeDaily .dmore{font-size:15px; color:rgba(238,245,240,.86); margin:0 0 10px}
   #homeDaily .dres .dmore{margin:0; font-weight:500}
   #homeDaily .linkish{color:#9ff0dc}
-  #homeDaily .dwhy{font-size:13px; line-height:1.5; color:rgba(238,245,240,.84); background:rgba(0,0,0,.22); border-radius:12px;
+  #homeDaily .dwhy{font-size:15px; line-height:1.5; color:rgba(238,245,240,.88); background:rgba(0,0,0,.22); border-radius:12px;
     padding:10px 12px; margin:-2px 0 10px; text-wrap:pretty}
-  #homeDaily .dwhy .dim{color:rgba(238,245,240,.64)}
+  #homeDaily .dwhy .dim{color:rgba(238,245,240,.7)}
   #homeDaily .dcta{display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:46px; padding:12px; border:0;
-    border-radius:14px; background:var(--face); color:#123526; font-size:16px; font-weight:700; font-family:inherit}
+    border-radius:14px; background:var(--face); color:#123526; font-size:17px; font-weight:700; font-family:inherit}
   #homeDaily .dcta span{font-size:18px; line-height:1; margin-top:-2px}
-  #homeDaily .dfoot{font-size:12.5px; color:rgba(238,245,240,.72); text-align:center; margin:8px 0 0}
-  /* The week: one poker chip per day, ✓ or ✕ on it, so right and wrong differ by more than hue. */
+  #homeDaily .dfoot{font-size:15px; color:rgba(238,245,240,.84); text-align:center; margin:8px 0 0}
+  /* The week: a poker chip with a ✓ for a day right; a miss is a dim ring with its ✕ in the felt's
+     body colour (1.2 RC, Pm13: red chips with a white ✕ read "0 for 2" at the top of Home and looked
+     like close buttons). Right and wrong differ by fill and mark, not by hue alone. */
   #homeDaily .days{display:flex; gap:5px; flex:none}
   #homeDaily .pchip{--c:#3b4a42; width:22px; height:22px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
     font-size:9.5px; font-weight:900; color:#fff; line-height:1; text-shadow:0 0 2px rgba(0,0,0,.4);
     background:radial-gradient(circle, var(--c) 0 48%, rgba(255,255,255,.85) 49% 55%, var(--c) 56% 67%, transparent 68%),
       repeating-conic-gradient(var(--c) 0deg 30deg, #f4efe4 30deg 45deg);
     box-shadow:0 1.5px 3px rgba(0,0,0,.45)}
-  #homeDaily .pchip.r{--c:#1f9a46} #homeDaily .pchip.w{--c:#c8413d}
+  #homeDaily .pchip.r{--c:#1f9a46}
+  #homeDaily .pchip.w{background:none; box-shadow:none; border:1.5px solid rgba(238,245,240,.42); color:#eef5f0; font-weight:700; text-shadow:none}
   #homeDaily .pchip.r::after{content:'✓'} #homeDaily .pchip.w::after{content:'✕'}
   #homeDaily .pchip.m{background:none; box-shadow:none; border:1.5px dashed rgba(238,245,240,.30)}
   #homeDaily .pchip.t{background:none; box-shadow:none; border:2px dashed rgba(158,240,220,.9)}
   #homeDaily .pchip.sm{width:13px; height:13px}
   #homeDaily .pchip.sm::after{content:none}
+  #homeDaily .pchip.sm.w::after{content:'✕'; font-size:7px}   /* the row's small ring keeps its ✕: a miss, not a day away */
   @media (prefers-reduced-motion: no-preference){
     #homeDaily .pchip.today.r, #homeDaily .pchip.today.w{animation:chipdrop .42s cubic-bezier(.2,.8,.2,1) both}
   }
   @keyframes chipdrop{0%{transform:translateY(-10px) scale(1.25); opacity:0} 60%{transform:translateY(1px) scale(.96); opacity:1} 100%{transform:none}}
   /* One felt row: answered earlier today, or under a running session. */
-  #homeDaily .dmini{display:flex; align-items:center; gap:12px; width:100%; min-height:64px; text-align:left; padding:11px 14px; border:0;
+  /* The rows' own measure: 17px over 15px at 1.3 and 1.35, 1pt between, so the row is 64 like Hand
+     history under it (the default line height and 4pt made it 72). */
+  #homeDaily .dmini{display:flex; align-items:center; gap:12px; width:100%; min-height:64px; text-align:left; padding:10px 17px 10px 16px; border:0;
     background:none; color:#eef5f0; font:inherit; border-radius:20px}
   #homeDaily .dmini .hole{gap:4px}
   #homeDaily .dmini .pc{font-size:16px; padding:4px 6px; border-radius:7px}
   #homeDaily .dmini .mt{flex:1; min-width:0}
-  #homeDaily .dmini .dt{display:block; font-size:15px; font-weight:650; color:#fff; white-space:nowrap}
-  #homeDaily .dmini .l3{display:block; margin-top:3px; font-size:12px; color:rgba(238,245,240,.7); white-space:nowrap}
-  #homeDaily .dmini .l2{display:flex; flex-wrap:wrap; align-items:center; gap:4px 7px; margin-top:4px; font-size:12.5px; color:rgba(238,245,240,.74)}
+  #homeDaily .dmini .dt{display:block; font-size:17px; font-weight:650; color:#fff; white-space:nowrap; line-height:1.3}
+  #homeDaily .dmini .l3{display:block; margin-top:1px; font-size:15px; line-height:1.35; color:rgba(238,245,240,.84)}
+  #homeDaily .dmini .l2{display:flex; flex-wrap:wrap; align-items:center; gap:4px 7px; margin-top:1px; font-size:15px; line-height:1.35; color:rgba(238,245,240,.9)}
   #homeDaily .dmini .l2 .days{gap:2px}
-  #homeDaily .dmini .vd{font-weight:650; white-space:nowrap}
-  #homeDaily .dmini .vd.good{color:#7ef08f} #homeDaily .dmini .vd.bad{color:#ff8a80}
+  #homeDaily .dmini .vd{font-weight:650; color:#eef5f0}
+  #homeDaily .dmini .vm.good{color:#7ef08f} #homeDaily .dmini .vm.bad{color:#ff8a80}
   #homeDaily .dmini .ch{color:rgba(238,245,240,.7); font-size:20px; flex:none}
   /* Free, answered: your cards, and beside them the verdict over the lesson (the seat or stack that
      turns the answer); then one paragraph, the chart's reason and where a Pro spot is from. */
@@ -1029,7 +1448,7 @@
   #homeDaily .dverd .pc{font-size:19px; padding:4px 7px; border-radius:8px}
   #homeDaily .dvt{flex:1; min-width:0}
   #homeDaily .dvt .fbhead{margin:0}
-  #homeDaily p.dturn{margin:2px 0 0; font-size:13.5px; font-weight:650; color:#fff; line-height:1.3; max-width:none}
+  #homeDaily p.dturn{margin:2px 0 0; font-size:15px; font-weight:650; color:#fff; line-height:1.3; max-width:none}
   #homeDaily .dturn{color:#fff; font-weight:650}
   #homeDaily .dfree{margin:0 0 9px}
   #homeDaily .dpro{color:rgba(238,245,240,.72); font-weight:450}
@@ -1037,29 +1456,91 @@
   #homeDaily .dacts .dcta{flex:1; width:auto}
   #homeDaily .dgopro{flex:none; min-height:46px; padding:0 16px; border-radius:14px; border:1.5px solid rgba(158,240,220,.75); background:none;
     color:#9ff0dc; font:inherit; font-size:15px; font-weight:700}
-  /* Start here (fresh install): the heading, two small links, then the routes in one panel. */
-  #homeRoutes .starthere{padding:12px 14px}
-  #homeRoutes .starthere h3{margin:2px 2px 4px}
-  #homeRoutes .starthere .big{background:none; margin:0; border-radius:0; padding:11px 2px; border-top:1px solid var(--line)}
-  #homeRoutes .starthere .big:first-of-type{border-top:0}
-  /* Each link's tap box reaches 14px below its words (.linkish), so the routes start 14px down:
-     at 4px a tap on the top edge of "Practice raise or fold" loaded the sample data (code review). */
-  #homeRoutes .starthere .shfoot{margin:0 2px 14px; text-align:left}
-  /* Tiles: the month gets the width its two lines need; each line stays one line. */
-  #homeTiles{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
-  #homeTiles:empty{display:none}
-  #homeTiles .tile{padding:12px 14px}
-  #homeTiles .tile .v{margin-top:2px}
-  #homeTiles .tile .s{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  #tab-home .big{padding-top:11px; padding-bottom:11px}
+  /* The rows (1.2): Practice, Home game, Charts · Odds · Guides (#homeRoutes), then Results, Hand
+     history and the one slot under them (#homeRecords; build 12's order), and under them the how-to
+     and the sample data. Since build 14 the Pro card sits between the two boxes, under the tiles.
+     Two reading sizes: 17px the row's name, 15px its line. A line wraps rather than cut a number off. */
+  /* Home's spacing (build 13, David 11-20: "make sure spacing is clean in home screen"): one gap
+     inside a group (10), one between groups (22), one row height (64), one text column (65 from a
+     card's edge), one right inset (16: the chevrons, the cards' edges in the one-row Today's hand,
+     See Pro, the dismiss glyph). The same at every screen height: short screens used to make the
+     gaps 8 and the one-line rows 56, so the list changed rhythm on an SE. */
+  #tab-home .big{padding-top:9px; padding-bottom:9px; margin-bottom:10px; min-height:64px}
+  #tab-home .big b{font-size:17px; line-height:1.3}
+  #tab-home .big i{font-size:15px; line-height:1.35; margin-top:1px}
+  /* Charts, Odds and Guides (1.2.1): a tray of three tiles, each into its part of Study. A row's height,
+     corners and fill, the rows' teal icon tile over the name, so the three read as tools (teal = tap)
+     and not as a segmented switch (they were three bare words in pills, like Log's Cash | Tournament). */
+  #homeRoutes .htools{display:flex; gap:10px; margin-bottom:10px}
+  #homeRoutes .htools button{flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+    min-height:64px; padding:7px 2px; border:0; border-radius:18px;
+    background:var(--card); color:var(--text); font-size:15px; font-weight:600; line-height:1.2}
+  #homeRoutes .htools .ic{display:flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:9px;
+    background:rgba(var(--accent-rgb),.14); color:var(--accent)}
+  #homeRoutes .htools .ic svg{width:18px; height:18px}
+  #homeRoutes .htools button:active{background:var(--card2)}
+  /* Groups, not equal slabs, 22 between them: Today's hand and the rows and tools the player uses; the
+     Pro card on its own; the player's records; the how-to. Build 14 (David 11-22, testing build 13:
+     "where's that pro card see what pro adds? ... just want to highlight pro a bit more"): the card was
+     the last thing on Home, under every row, so with any data of your own it sat below the fold. It
+     sits under the Charts · Odds · Guides tiles and over Results (David 11-22, on the card lifted under
+     Today's hand: "pro is too high it should still be below charts/odds/guides"). The rows keep their
+     order. On Pro, or with the card stepped aside, it takes its margins with it: the tiles and Results
+     are 10 apart, one group, as in build 13. */
+  #homePro{margin:22px 0}   /* collapses with the tiles' 10 above and the card's own 10 below: 22 either side */
+  /* One See Pro at a time: an answered Today's hand from Pro's practice ends on its own See Pro, and the
+     card would have put a second one on the same Home. The plain card steps aside while that one shows;
+     a moment never does, because a moment counts as seen once Home has drawn it (saveNudge) and its
+     once-a-week turn would be spent unseen. */
+  #homeDaily:has([data-dpro]) ~ #homePro:not(:has(.moment)){display:none}
+  #homeRecords{margin-bottom:22px}   /* collapses with the last row's 10px: a 22px break before the how-to */
+  /* The Pro card on a row's insets: the star in the icon column, the title and its line across the
+     whole text column (they wrapped to three lines beside See Pro), then the price with See Pro on the
+     last line, See Pro's right edge on the chevrons' column. A moment's dismiss is a 44pt corner
+     target whose × sits on that column too.
+     Its own look (build 14), so it doesn't read as one more row: an accent tint and edge, and the star
+     filled in a filled tile (the card's mark; dark on the accent, as on every filled button). See Pro
+     keeps the outline of a second action and gains the drawn › of a button that opens another screen:
+     Today's hand keeps Home's one fill. Theme tokens only, so it follows Settings › Accent color. A
+     moment's edge is the accent itself, doubled. */
+  #tab-home .procard{display:grid; grid-template-columns:36px minmax(0,1fr) auto; column-gap:13px; row-gap:0; align-items:center;
+    position:relative; padding:11px 15px 12px; border-color:rgba(var(--accent-rgb),.5);
+    background:linear-gradient(rgba(var(--accent-rgb),.10), rgba(var(--accent-rgb),.10)), var(--card)}
+  #tab-home .procard .pcmain{display:contents}
+  #tab-home .procard > .ic{display:flex; align-items:center; justify-content:center; flex:none; width:36px; height:36px; border-radius:10px;
+    background:var(--accent); color:#101114; grid-column:1; grid-row:1 / span 3; align-self:center}
+  #tab-home .procard > .ic svg{width:20px; height:20px; fill:currentColor}
+  #tab-home .procard .pcgo{display:inline-flex; align-items:center; padding:0 14px 0 16px}
+  #tab-home .procard .pcgo::after{content:''; flex:none; width:7px; height:7px; margin:0 2px 0 8px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg)}
+  #tab-home .procard .pcgo:active{background:rgba(var(--accent-rgb),.10)}
+  #tab-home .procard.moment{border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent)}
+  #tab-home .procard .pcmain b{font-size:17px; line-height:1.3; grid-column:2 / -1; grid-row:1; text-wrap:balance}
+  #tab-home .procard .pcmain i{font-size:15px; line-height:1.35; margin-top:1px; grid-column:2 / -1; grid-row:2; text-wrap:balance}
+  /* The price and See Pro, one row that wraps: the price stays on one line, and where both don't fit
+     (320pt in es, pt-BR, de, fr, ja, zh-Hant; pt-BR at every width) See Pro takes the next line, its
+     edge still on the chevrons' column. Beside an auto-width See Pro the price broke mid-word. */
+  #tab-home .procard .pcp{font-size:15px}
+  #tab-home .procard .pcfoot{grid-column:2 / -1; grid-row:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin-top:8px}
+  #tab-home .procard .pcfoot .pcp{flex:1 0 auto; max-width:100%; margin:0}
+  #tab-home .procard .pcfoot .pcgo{margin:0 0 0 auto}
+  #tab-home .procard.moment{padding-right:15px}
+  #tab-home .procard.moment .pcmain b{padding-right:30px}
+  #tab-home .procard .pcx{position:absolute; top:0; right:0; width:44px; height:44px; margin:0; border-radius:0 18px 0 12px}
+  /* A running session's card: the list's gap under it, and its two buttons one height (End session's
+     1px edge, the affordance block's, made it 2px taller: Save a hand gets the same 1px, unseen), side
+     by side while both labels fit, one per line when they don't ("Session beenden" wrapped to two
+     lines beside Save a hand at 320pt). */
+  #homeSession .homecard{margin-bottom:10px}
+  #homeSession .homecard .row{flex-wrap:wrap; align-items:stretch}
+  #homeSession .homecard .row .btn{width:auto; min-width:max-content; min-height:48px; padding:12px 14px; white-space:nowrap; line-height:1.2}
+  #homeSession #homeLogHand{flex:9 1 calc(50% - 5px); border:1px solid transparent}
+  #homeSession #homeEnd{flex:1 0 auto}
   @media (max-height:860px){
     #homeDaily .dhand{flex-direction:row; justify-content:center; gap:12px; margin:8px 0}
-    #homeDaily .dq{margin:0; text-align:left; max-width:150px; text-wrap:balance}
-    #homeDaily .dfoot{display:none}
+    #homeDaily .dq{margin:0; text-align:left; flex:0 1 auto; min-width:0; max-width:210px; text-wrap:balance}
     #homeTiles .tile{display:flex; flex-wrap:wrap; align-items:baseline; column-gap:8px}
     #homeTiles .tile .v{margin-top:0}
     #homeTiles .tile .s{flex-basis:100%}
-    #tab-home .big{padding-top:9px; padding-bottom:9px}
   }
   @media (max-height:700px){
     #homeSession .srow{padding:6px 6px 6px 14px}
@@ -1067,22 +1548,18 @@
     #homeDaily .dhd{margin-bottom:4px; min-height:24px}
     #homeDaily .pchip{width:19px; height:19px}
     #homeDaily .days{gap:4px}
-    #homeDaily .dspot{font-size:12.5px; line-height:1.38}
     #homeDaily .dhand{margin:6px 0}
     #homeDaily .dhand .pc{font-size:22px; padding:4px 8px}
-    #homeDaily .dq{font-size:12.5px}
     #homeDaily .dbtns .act{padding:11px 0}
-    #homeDaily .fbhead{font-size:16px; margin-bottom:5px}
+    #homeDaily .fbhead{margin-bottom:5px}
     #homeDaily .dres{margin-bottom:7px}
     #homeDaily .dres .pc{font-size:19px; padding:4px 7px}
-    #homeDaily .dline{font-size:13px}
     #homeDaily .dmore{margin-bottom:8px}
     #homeDaily .dcta{min-height:44px; padding:10px}
     #homeDaily .dgopro{min-height:44px}
     #homeDaily .dverd{margin-bottom:4px}
     #homeDaily .dverd .pc{font-size:17px; padding:3px 6px}
-    #homeDaily p.dturn{font-size:13px}
-    #homeDaily .dfree{margin-bottom:7px; font-size:12.5px; line-height:1.38}
+    #homeDaily .dfree{margin-bottom:7px}
     #homeDaily .dcount{margin:-2px 0 4px}
     #homeTiles .tile{padding:10px 13px}
     #homeTiles .tile .v{font-size:21px}
@@ -1091,12 +1568,20 @@
     #homeRoutes .starthere h3{display:none}
     #homeRoutes .starthere .big{padding:9px 2px}
   }
+  /* Under 400pt the date goes under the title: at 17/15px the two no longer fit beside seven chips, and
+     the date ran under them ("Nov 2" for Nov 25 at 390, "Nov" at 375; 1.2 RC, C8). */
+  @media (max-width:399px){
+    #homeDaily .dht{flex-direction:column; gap:0}
+  }
   /* 320pt wide (Display Zoom): nothing may overlap. Home scrolls there, as it already does. */
   @media (max-width:359px){
     #homeSession .srow .k{white-space:normal; font-size:15px; line-height:1.25}
     #homeDaily .pchip{width:18px; height:18px}
     #homeDaily .days{gap:3px}
-    #homeDaily .dht{flex-direction:column; gap:0}
+    /* 272px inside: a count line of 40 characters fits at 15px; past that (3- and 4-digit counts) it
+       steps down to stay one line: "1,000 played · 1,000 right · 1,000 days in a row" is 267px at 13px. */
+    #homeDaily{padding-left:12px; padding-right:12px}
+    #homeDaily .dcount.long{font-size:13px; letter-spacing:-.02em}
   }
   /* iOS keyboard. Capacitor resizes the webview when it appears, so a position:fixed bottom
      bar lands at the RESIZED viewport's bottom — i.e. floating mid-screen, which is exactly
@@ -1119,10 +1604,12 @@
   .resmore{display:block; margin:14px 0 0; padding:10px 0; font-size:14px}
   .resnote{margin:6px 0 0}
   /* ---------- Study › Odds (odds.js) ---------- */
-  .oddshint{margin:0 0 10px}
+  /* 1.2's two reading sizes reach Odds too (C12, the 1.2 release walk): it was left at 11–13.5px. What
+     you read to act is 15px; the win and split line under each big number stays a quiet 13px and wraps. */
+  .oddshint{margin:0 0 10px; font-size:15px}
   .orow{display:flex; align-items:center; gap:8px; padding:6px 0 6px 8px; border-left:3px solid var(--pc); border-radius:3px; margin-bottom:6px}
   .orow.on{background:rgba(var(--accent-rgb),.06)}
-  .otag{flex:0 0 auto; min-width:22px; font-size:11.5px; font-weight:700; color:var(--pc); letter-spacing:.02em}
+  .otag{flex:0 0 auto; min-width:22px; font-size:15px; font-weight:700; color:var(--pc); letter-spacing:.02em}
   .oslots{flex:0 0 auto; display:flex; gap:6px}
   .oslot{width:42px; height:56px; padding:0; border-radius:9px; border:1.5px dashed #3e3e45; background:transparent; color:var(--dim);
     display:flex; align-items:center; justify-content:center; font-family:var(--num); font-size:19px; font-weight:800; gap:0}
@@ -1139,28 +1626,45 @@
   .orng .lkic{width:8px; height:10px; margin-left:4px; vertical-align:-1px; opacity:.7}
   .ores{flex:1; min-width:0; min-height:56px; background:none; border:0; padding:0 2px; color:var(--text); text-align:right; display:flex; flex-direction:column; align-items:flex-end; justify-content:center; gap:2px}
   .ores b{font-family:var(--num); font-size:24px; font-weight:750; letter-spacing:-.02em; font-variant-numeric:tabular-nums; line-height:1}
-  .ores .ow{font-size:11.5px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap}
+  /* Wraps rather than running over the second card at 320 (Sm10). */
+  .ores .ow{font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:normal; line-height:1.25}
   .obar{display:block; width:100%; height:5px; border-radius:3px; background:var(--card2); overflow:hidden}
   .obar i{display:block; height:100%; background:var(--pc); border-radius:3px}
-  .omodes{margin:0 0 10px}
-  .omodes button{font-size:clamp(11.5px, 3.4vw, 13px); padding:9px 6px; white-space:nowrap}
-  .omodes button.orm{flex:0 0 44px}
-  .oddsline{display:flex; justify-content:space-between; align-items:center; margin:2px 0 0}
-  .oddsline .linkish{font-size:13.5px}
-  .oddsstat{margin:12px 0 2px; min-height:2.6em}
+  .omodes{margin:0 0 10px; align-items:stretch}   /* one wraps on a narrow phone ("Two / cards"): the three stay one height */
+  .omodes button{font-size:15px; padding:9px 6px; white-space:normal; line-height:1.15}
+  /* Remove a player, at the end of its own row from three players on (build 12): a 32pt chip in the
+     app's chip colour, drawn in a 44pt-wide button as tall as the row. The negative margins line the
+     chip up with the panel's right edge and leave the numbers their room; at 320pt the row's gaps
+     narrow too, so "wins 33.8% · splits 0.2%" takes two lines there, not three. */
+  .orm{flex:0 0 44px; align-self:stretch; min-height:44px; margin:0 -6px; padding:0; background:none; border:0; color:var(--text);
+    display:flex; align-items:center; justify-content:center}
+  .orm i{display:flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:9px; background:var(--card2)}
+  .orm svg{width:13px; height:13px}
+  .orm:active i{background:var(--line)}
+  @media (max-width:359px){ .orow{gap:6px} }
+  /* "+ Add a player" and "Start over" are buttons, not underlined words (build 12). Start over keeps
+     to the right edge when a long "+ Add a player" pushes it onto its own line. */
+  .oddsline{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin:4px 0 0}
+  .oddsline .btn{display:inline-flex; align-items:center; gap:7px; width:auto; min-height:44px; padding:0 14px; border-radius:12px; font-size:15px; line-height:1.2; text-align:left}
+  .oddsline .btn svg{flex:none; width:15px; height:15px}
+  .oddsline [data-reset]{margin-left:auto}
+  .oddsstat{margin:12px 0 2px; min-height:2.6em; font-size:15px}
   .oddsbhd{display:flex; justify-content:space-between; align-items:baseline; margin:10px 0 6px}
-  .oddsbhd .linkish{font-size:13px}
+  .oddsbhd .linkish,.oddsbhd .mini,#oddsMore p.mini{font-size:15px}
   .oboard{display:flex; gap:12px; align-items:flex-start}
   .obg{display:flex; flex-direction:column; gap:4px} .obs{display:flex; gap:6px}
-  .obg>span{font-size:11px; color:var(--dim)}
+  .obg>span{font-size:15px; color:var(--dim)}
   .odead{flex-wrap:wrap; gap:6px}
-  .odeck{display:grid; grid-template-columns:repeat(13,1fr); gap:3px; margin-top:14px}
+  /* Seven keys a row, each suit on two (A–8, then 7–2: every ace starts a row), one tap per card still:
+     thirteen a row made them 23px wide at 390 and 17px at 320, under the 44px tap size (audit P29, C12). */
+  .odeck{display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin-top:14px}
   .dk{height:46px; padding:0; border-radius:6px; border:0; background:var(--card2); color:var(--text); display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:1px; font-family:var(--num); line-height:1; min-width:0}
-  .dk b{font-size:clamp(11px, 3.6vw, 15px); font-weight:800} .dk span{font-size:clamp(10px, 3.2vw, 13px)}
+  .dk[data-card^="A"]{grid-column-start:1}
+  .dk b{font-size:17px; font-weight:800} .dk span{font-size:15px}
   .dk.used{opacity:.22}
   .oddsnow{list-style:none; margin:0; padding:0}
-  .oddsnow li{display:flex; align-items:baseline; gap:8px; padding:4px 0; font-size:14px}
+  .oddsnow li{display:flex; align-items:baseline; gap:8px; padding:4px 0; font-size:15px}
   .ocards{display:flex; flex-wrap:wrap; gap:4px; margin:-4px 0 10px}
   .pc.xs{display:inline-flex; align-items:center; font-family:var(--num); font-size:13px; font-weight:800; background:var(--face); color:var(--face-ink); border-radius:5px; padding:3px 5px}
   .pc.xs .suit-s{color:var(--face-ink)} .pc.xs .suit-h{color:var(--face-h)} .pc.xs .suit-d{color:var(--face-d)} .pc.xs .suit-c{color:var(--face-c)}
@@ -1175,8 +1679,12 @@
   .orgrid .g13{padding:0; cursor:pointer}
 
   /* ---------- Progress › Swings and bankroll (swings.js) ---------- */
-  .swin{gap:10px} .swin label{flex:1; min-width:0} .swin .lab{margin-top:10px}
-  .swsign{margin:12px 0 0} .swsign .linkish{font-size:13px}
+  /* 1.2's two reading sizes here too (C12's note, the 1.2 release walk): the field labels, the sign
+     link, the answers' words and the notes (the example line, the "assumes your hourly is exact"
+     caveat) were 13–13.5px; they are 15px. The chart's axis goes from 11px to 13px. */
+  .swin{gap:10px} .swin label{flex:1; min-width:0} .swin .lab{margin-top:10px; font-size:15px}
+  .swsign{margin:12px 0 0} .swsign .linkish{font-size:15px}
+  #swingsBody .prognote{font-size:15px}
   /* The hours chips open the downswing panel, under its question (they move only its answers). */
   #swDownPanel #swTLab{margin-top:0}
   .swc{height:180px}
@@ -1187,13 +1695,325 @@
      dashed bar heavier than the data. */
   .swc .zero{stroke-dasharray:none; vector-effect:non-scaling-stroke; opacity:.5}
   #swSrc:focus{outline:none}
-  .swax{display:flex; justify-content:space-between; font-size:11px; color:var(--dim); margin-top:4px}
+  .swax{display:flex; justify-content:space-between; font-size:13px; color:var(--dim); margin-top:4px}
   ul.swl{list-style:none; margin:0; padding:0}
   ul.swl li{display:flex; gap:12px; align-items:baseline; padding:9px 0; border-top:1px solid var(--line)}
   ul.swl li:first-child{border-top:0}
   ul.swl b{flex:0 0 34%; font-family:var(--num); font-size:18px; font-variant-numeric:tabular-nums; text-align:right}
   ul.swl b small{display:block; font-size:12px; font-weight:600; color:var(--dim)}   /* "17,860" over "hours", never split mid-line */
-  ul.swl span{font-size:13.5px; color:var(--dim); line-height:1.4}
+  ul.swl span{font-size:15px; color:var(--dim); line-height:1.4}
+  /* 1.2 languages: screens */
+  /* From the phone-size check of the seven translations (design/langcheck-2026-11/langfix-code.md).
+     Every rule is scoped away from English, which stays as it was, byte for byte. */
+  /* The header: the brand never wraps; a long "sample data" count gives way first (360-389pt). */
+  html:not([lang="en"]) header h1{flex-shrink:0; white-space:nowrap}
+  html:not([lang="en"]) header .hstat{min-width:0}
+  html:not([lang="en"]) #count{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  /* Practice's five mode chips: the short "Hands" and "1 free" in every width, so the five fit. */
+  html:not([lang="en"]) .sel.modes > button > .mw,html:not([lang="en"]) .sel.modes .mfree .mw{display:none}
+  html:not([lang="en"]) .sel.modes > button > .mn,html:not([lang="en"]) .sel.modes .mfree .mn{display:inline}
+  html:not([lang="en"]) .sel.modes button{padding:0 5px}
+  @media (max-width:389px){ html[lang="ja"] .sel.modes button,html[lang="ja"] .sel.modes .mfree{font-size:14px} }
+  @media (max-width:359px){ html:not([lang="en"]) .sel.modes{gap:3px} html:not([lang="en"]) .sel.modes button{padding:0 4px}
+    html[lang="ja"] .sel.modes{gap:2px} html[lang="ja"] .sel.modes button,html[lang="ja"] .sel.modes .mfree{font-size:13px}
+    html[lang="ja"] .sel.modes button{padding:0 3px} }
+  /* Study's segmented control: equal segments while the words fit, a longer word ("Entraînement",
+     "Probabilités") takes the width it needs and keeps clear of the thumb's edge; smaller at 320pt. */
+  html:not([lang="en"]) #segStudy button{min-width:max-content; padding:0 6px}
+  @media (max-width:359px){ html:not([lang="en"]) #segStudy button{font-size:13px; letter-spacing:-.01em; padding:0 3px} }
+  /* Charts' situation chips: a wrapped chip is as tall as its neighbours, and a locked chip's words
+     start under the lock in its corner instead of running beneath it. */
+  html:not([lang="en"]) #selSit{align-items:stretch}
+  html:not([lang="en"]) #selSit button{line-height:1.2; padding:6px 5px}
+  html:not([lang="en"]) #selSit button:has(.lkic){padding-top:15px; padding-bottom:5px}
+  /* Japanese: each chip as wide as its word, at every width; in three equal chips ファーストイン broke
+     mid-word at 390pt and 対リレイズ at 320pt (1.2 language re-check). The lock sits in the corner,
+     above the words. Traditional Chinese at 320pt: five characters need 75px and the chip held 72. */
+  html[lang="ja"] #selSit button{flex:1 1 auto; font-size:14px; padding-left:2px; padding-right:2px; white-space:nowrap}
+  @media (max-width:359px){ html[lang="zh-Hant"] #selSit button{padding-left:2px; padding-right:2px} }
+  /* Odds: a player's three modes share the row by their words, so a longer one ("Qualquer mão") stays
+     on one line where the three fit. */
+  html:not([lang="en"]) .omodes button{flex:1 1 auto}
+  /* Home, Today's hand: a long "A new one every day" wraps beside the title rather than run into it. */
+  html:not([lang="en"]) #homeDaily .dhd > .dht{flex-shrink:0}
+  html:not([lang="en"]) #homeDaily .dnote{white-space:normal; text-align:right; min-width:0; line-height:1.25; text-wrap:balance}
+  /* Practice's three answers at 320pt ("Se coucher"). */
+  @media (max-width:359px){ html:not([lang="en"]) #drillBtns.three .act{font-size:14px} }
+  /* Japanese: short text breaks at phrase boundaries (the catalog marks them with U+200B), never
+     mid-word; overflow-wrap is the safety net for a phrase wider than its box. Long paragraphs keep
+     the normal rules. Small kana and ー never start a line. */
+  html[lang="ja"] body{line-break:strict}
+  html[lang="ja"] button,html[lang="ja"] h1,html[lang="ja"] h2,html[lang="ja"] h3,html[lang="ja"] summary,
+  html[lang="ja"] .lab,html[lang="ja"] label,html[lang="ja"] .libitem b,html[lang="ja"] .tastetag,
+  html[lang="ja"] #homeDaily .dq,html[lang="ja"] #homeDaily .dturn,html[lang="ja"] #homeDaily .dspot,
+  html[lang="ja"] #intro .dspot,html[lang="ja"] #drillSpot,html[lang="ja"] #drillQ,html[lang="ja"] .proterms li,
+  html[lang="ja"] .pdetail .prolist li,html[lang="ja"] #proHaveHow,html[lang="ja"] #proFree{word-break:keep-all; overflow-wrap:anywhere}
+  /* Today's hand answered: the lesson goes under the cards, full width, at every width (the all-in day's
+     相手がスモールブラインドならコール broke コール beside the cards at 390pt, 1.2 language re-check). */
+  html[lang="ja"] #homeDaily .dverd{flex-wrap:wrap} html[lang="ja"] #homeDaily .dvt{flex-basis:100%}
+  @media (max-width:359px){ html[lang="ja"] #homeDaily .dq{font-size:15px} }   /* "フォールドするか？" whole in the 139px beside the cards */
+  /* More Japanese text that breaks only between phrases, with the same safety net (1.2 language re-check):
+     Swings' source line and bankroll rows (7.5バイ/イン), Practice's stat lines, Home's Pro card, a
+     settle-up payment ("…から" / "あなたへ" once the catalog marks the phrase). Not #swOut: there it
+     made 典型的な最長の待ち時/間 worse. */
+  html[lang="ja"] #swSrc,html[lang="ja"] #swBankOut .swl li > span,html[lang="ja"] .statline,
+  html[lang="ja"] .pcmain i,html[lang="ja"] .payrow .pw,html[lang="ja"] #tab-home .procard .pcmain b{word-break:keep-all; overflow-wrap:anywhere}
+  /* Home's Pro card line in Chinese: breaks at its 、 rather than inside 指南 (南 alone at 320pt). */
+  html[lang^="zh"] #tab-home .procard .pcmain i,html[lang^="zh"] #tab-home .procard .pcmain b{word-break:keep-all; overflow-wrap:anywhere}
+  /* Home's Results line: "总计 +$122" is held whole by a no-break space, so Chinese broke inside 总|计
+     at 320pt; it breaks at the "·" before it instead. */
+  html[lang^="zh"] #homeRecords .big[data-go="Results"] i,html[lang^="zh"] #homeRecords .big[data-go="Progress"] i{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang="ja"] table.ref th{word-break:keep-all}   /* ターン, リバー, 最大コール額 whole */
+  html[lang="ja"] .street .st{flex:0 0 auto; min-width:60px; white-space:nowrap}   /* プリフロップ (59px) whole in the replay, the rows still aligned */
+  /* Spanish, the draws table: "≤ 11% bote" and "Pago máx.*" on one line at 320pt; the draw names wrap instead. */
+  html[lang="es"] table.ref td.r,html[lang="es"] table.ref th.r{white-space:nowrap}
+  /* Chinese: the spot line, the results rows and a night's line break at their spaces and
+     punctuation, not inside a word ("4 小/时", "賞金/賽"); a reference table's cells keep min-content. */
+  html[lang^="zh"] #homeDaily .dspot,html[lang^="zh"] #intro .dspot,html[lang^="zh"] #logList .item .top,
+  html[lang^="zh"] #logList .item .sum,html[lang^="zh"] .nighthd .nhmid{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang^="zh"] table.ref td,html[lang^="zh"] table.ref th{word-break:keep-all; overflow-wrap:break-word}
+  /* Chinese short text that split a word at a line end ("为什/么", "无需账/号", "六人/桌", 1.2 language
+     re-check): the welcome cards, the free flop hand's header; and in each language what its own check
+     found. A line that still can't fit breaks anywhere, as before. */
+  html[lang^="zh"] #intro p,html[lang^="zh"] .shead,
+  html[lang="zh-Hans"] #drillFb .fbreason,html[lang="zh-Hans"] #handPanel .lab,html[lang="zh-Hans"] #handPanel .wtt,
+  html[lang="zh-Hans"] #tableBoard .prognote,html[lang="zh-Hans"] #sMore label,
+  html[lang^="zh"] p.freeline,html[lang="zh-Hans"] #oddsStat,
+  html[lang="zh-Hant"] #cardRef details > summary,html[lang="zh-Hant"] #handPanel label[for="note"],
+  html[lang="zh-Hant"] #homeDaily .dturn,html[lang^="zh"] #drillSpot .tastetag,html[lang^="zh"] #proHaveHow{word-break:keep-all; overflow-wrap:anywhere}
+  /* The Pro line under the price: 永不续费 whole at 390pt, and in Traditional 永不續訂 whole at 375pt
+     (with each "·" kept on its line's end, renderPro, it went "永不續 / 訂"). Not at 320pt, where the
+     only break left was between "5" and 位, its measure word. */
+  html[lang^="zh"] #proPitch .proown{word-break:keep-all; overflow-wrap:anywhere}
+  @media (max-width:359px){ html[lang^="zh"] #proPitch .proown{word-break:normal; overflow-wrap:normal} }
+  /* Japanese: the ownership and proof lines break at the catalog's U+200B, between phrases, so a "·"
+     kept on its line's end never pulls a character of 利用可 down with it ("利用 / 可 · 自動更新なし"). */
+  html[lang="ja"] #proPitch .proown,html[lang="ja"] #proPitch .proproof{word-break:keep-all; overflow-wrap:anywhere}
+  /* The Pro tiles' names break where the catalog marks it (U+200B: 看清你 / 赢在哪里), never one
+     character alone on a second line, without text-wrap:balance (WKWebView before iOS 17.5). */
+  html[lang^="zh"] .ptn{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang="zh-Hans"] #cardRef table.ref td:last-child{white-space:nowrap}   /* "≤ 11% 底池" on one line at 320pt */
+  /* Traditional Chinese: Practice's full-hand chip says 整手牌; the short 手牌 reads as hole cards. It fits
+     in every width (366 of 366px at 390pt, 296 of 296 at 320). */
+  html[lang="zh-Hant"] .sel.modes > button[data-m="hands"] > .mw{display:inline}
+  html[lang="zh-Hant"] .sel.modes > button[data-m="hands"] > .mn{display:none}
+  /* Japanese and Chinese paragraphs: no single character (half a word, or a lone 。) left on a last line. */
+  html[lang="ja"] p,html[lang="ja"] .mini,html[lang^="zh"] p,html[lang^="zh"] .mini,html[lang^="zh"] .dim,html[lang^="zh"] .lab{text-wrap:pretty}
+  /* Final check (f0e603b): Japanese breaks only at phrases in the Charts readout, the progress tiles and the
+     draws table's first column; the "not in the blinds" chip stays whole at 320; French situation chips fit at 320. */
+  html[lang="ja"] .cellread{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang="ja"] #tab-study .sel button[data-u=field]{flex:0 0 auto; white-space:nowrap; font-size:14px; padding-left:6px; padding-right:6px}
+  html[lang="ja"] .tile .s{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang="ja"] table.ref td:first-child{word-break:keep-all; overflow-wrap:anywhere}
+  @media (max-width:359px){ html[lang="fr"] #selSit button{font-size:14px; letter-spacing:-.02em} }
+  /* ---- one affordance style (1.2 build 12, David 11-20) ----
+     David, testing build 11: "very clear what things are clickable". The grammar every screen follows:
+     - A filled box with an edge is a button; a box with no edge is something to read.
+     - Teal means you can tap it: a fill for the one primary action (.btn), an outline for a secondary
+       one (.opill, .pcgo), a tint for the chip you picked or a disclosure that is open, an underline
+       for a link (.linkish solid, .term dotted).
+     - The glyph says where a tap goes: a drawn › opens another screen, a drawn ⌄ opens something right
+       here and turns to ⌃ while open, and a row with no glyph does nothing.
+     Chevrons are drawn, not typed: no font, nothing for VoiceOver to read, no string to translate. Each
+     is one 7px square with a 2px right and bottom border, rotated (-45deg ›, 45deg ⌄, -135deg ⌃).
+     Every rule of it is in this block, so the change reads, and reverts, as one. */
+  :root{--edge:rgba(255,255,255,.22); --chev:var(--accent)}   /* the edge: 2.0:1 on --card, 2.05:1 on --card2 (the fill alone was 1.15:1) */
+
+  /* Secondary buttons: the card2 fill and a 1px edge, the label white at 600. The fill alone was the
+     only cue, and on the ask dialog's card2 surface the Cancel had no shape at all. */
+  .btn.ghost,.emptycta button,.minibtn,.item .acts button,.optbtn,.flagbtn,#editBar button,#resEditBar button,#settleEditBar button,
+  #savedCard button,#wtCard .wtsum button,#wtCard .wtfoot button{border:1px solid var(--edge); color:var(--text); font-weight:600}
+  .askbox .btn.ghost{background:#323238}
+  /* A hand's buttons in History size by their words and fill the row: in equal fifths "Entmarkieren" ran
+     22px past its button, now through the edge (German at 390pt). */
+  .item .acts button{flex:1 1 auto; padding-left:8px; padding-right:8px}
+  /* One that opens another screen says so: a drawn › after its label. The in-place toggles
+     (Acknowledgments, the Hand window's flag) get none; Practice more keeps its own text ›. */
+  #howtoOpen::after,#proOpen::after,#openPrivacy::after,#introAgain::after,#wtAgain::after,#reportProblem::after,
+  #progPro::after,#gamePro::after,#goStudy::after,#progAdd::after,#progAddRes::after,#cardLockGo::after{content:''; display:inline-block;
+    width:7px; height:7px; margin:0 2px 0 8px; border:solid var(--chev); border-width:0 2px 2px 0; vertical-align:1px; transform:rotate(-45deg)}
+
+  /* A secondary action that is the main or only way to do something: a teal outline (the Pro card's
+     .pcgo look). Tint now means "picked", so it is never the fill. */
+  .opill{display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:6px 14px; border-radius:10px; background:none;
+    border:1.5px solid rgba(var(--accent-rgb),.6); color:var(--accent); font-size:15px; font-weight:650; line-height:1.25;
+    text-decoration:none; white-space:normal; text-align:left}
+  .minitog.opill{height:auto; min-height:40px}   /* .minitog's 44pt band (::after) still widens the hit */
+  .opill:active{background:rgba(var(--accent-rgb),.10)}
+  /* "Replay one now", the one way into the flagged-hand replay: the outline, inline at the end of its
+     strip so the strip stays one short line (V4), 44pt to hit with a band. */
+  #studyLeaks .linkish.leakgo{display:inline-flex; align-items:center; position:relative; margin:6px 0 0; padding:6px 12px; border-radius:10px;
+    border:1.5px solid rgba(var(--accent-rgb),.6); text-decoration:none; font-size:15px; font-weight:650; line-height:1.2}
+  #studyLeaks .linkish.leakgo::after{content:''; position:absolute; left:0; right:0; top:50%; height:44px; margin-top:-22px}
+
+  /* Links: underlined, so none reads as a heading or a caption; the sample-data link at 15px. */
+  .setlink{text-decoration:underline; text-underline-offset:3px}
+  #intro .skip{color:var(--accent); text-decoration:underline; text-underline-offset:3px}
+  button.linkish[data-sp="remove"]{font-size:15px}
+
+  /* A disclosure button (opens here): the label names the thing and the verb ("Show buttons"), the
+     chevron is drawn after it, and open is the tint plus ⌃. ::before, since .minitog::after is its
+     invisible 44pt band. aria-expanded drives it, so the code keeps that in sync. */
+  .minitog.disc{display:inline-flex; align-items:center; padding:0 12px 0 14px; background:var(--card2); border:1px solid var(--edge);
+    color:var(--text); font-weight:600; white-space:nowrap; vertical-align:middle}
+  .minitog.disc::before{content:''; order:2; flex:none; width:7px; height:7px; margin-left:10px; border:solid var(--chev);
+    border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg)}
+  .minitog.disc[aria-expanded="true"]{background:rgba(var(--accent-rgb),.16); border-color:rgba(var(--accent-rgb),.55); color:var(--accent)}
+  .minitog.disc[aria-expanded="true"]::before{transform:translateY(2px) rotate(-135deg)}
+  #wordsBtn{flex:none}
+  /* When "What happened?" and its Show/Hide buttons can't share a line (320pt in German, French and
+     Japanese, where the label broke before its "？"), the button takes its own line, at the right. */
+  #actionLab{flex-wrap:wrap; row-gap:6px}
+  #actionLab > label{flex:1 1 6em; min-width:0}
+  #actionLab > #wordsBtn{margin-left:auto}
+  html:not([lang="en"]) #actionLab > label{flex-basis:auto}   /* the label whole (zh broke 什|麼), the button below it */
+  #posHelp.disc{width:auto; padding:0 12px 0 14px; font-weight:600}   /* the seat table's toggle */
+
+  /* In-place rows: the label white, the drawn ⌄ at the right edge, ⌃ while open. The leading accent ▸
+     read as a bullet in front of a heading. A locked row keeps its lock, then the chevron. */
+  .statdet summary{color:var(--text); font-weight:600}
+  .statdet summary::before,details.ref-d summary::before{content:''; order:2; flex:none; width:7px; height:7px; margin:0 4px 0 auto;
+    border:solid var(--chev); border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg)}
+  .statdet[open] summary::before,details.ref-d[open] summary::before{content:''; transform:translateY(2px) rotate(-135deg)}
+  details.ref-d.lk summary::before{margin-left:10px}
+  .optbtn{color:var(--text); font-weight:600}
+  .optbtn .chev{flex:none; width:7px; height:7px; margin:0 4px 0 auto; font-size:0; border:solid var(--chev); border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg)}
+  .optbtn[aria-expanded="true"] .chev{transform:translateY(2px) rotate(-135deg)}
+  /* A night in Nights: the chevron after your net; closed, the whole card takes the tap (app-home.js). */
+  #tableNights .nighthd .nhmid{flex:1}
+  #tableNights .nighthd::after{content:''; flex:none; align-self:center; width:7px; height:7px; margin:0 4px 0 0; border:solid var(--chev);
+    border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg)}
+  #tableNights .nighthd[aria-expanded="true"]::after{transform:translateY(2px) rotate(-135deg)}
+  #tableNights .panel:has(.nighthd[aria-expanded="false"]){cursor:pointer}
+  /* History › Hands: a row opens the hand in place. The net stays at the right, the chevron after it. */
+  #handList .item .top{justify-content:flex-start}
+  #handList .item .sum{flex:1; min-width:0}
+  #handList .item .top::after{content:''; flex:none; width:7px; height:7px; margin:0 4px 0 2px; border:solid var(--chev);
+    border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg)}
+  #handList .item:has(.detail) .top::after{transform:translateY(2px) rotate(-135deg)}
+  #showCredits{position:relative}
+  #showCredits::after{content:''; position:absolute; right:20px; top:50%; width:7px; height:7px; margin-top:-7px; border:solid var(--chev);
+    border-width:0 2px 2px 0; transform:rotate(45deg)}
+  #showCredits[aria-expanded="true"]::after{margin-top:-2px; transform:rotate(-135deg)}
+
+  /* Navigation rows (.big): the › drawn bigger and in the tap colour, so it reads at a glance (the
+     text › stays in the DOM at no size). Rows that act on the spot (sample data) carry none. A Results
+     row opens its edit form on Log: a › after the amount, ahead of its ✕. */
+  .big .ch{display:flex; align-items:center; justify-content:center; width:14px; height:20px; font-size:0}
+  .big .ch::before{content:''; width:9px; height:9px; border:solid var(--chev); border-width:0 2.5px 2.5px 0; transform:translateX(-2px) rotate(-45deg)}
+  .big[data-go="Sample"] .ch,.big[data-go="NoSample"] .ch{display:none}
+  #logList .item .net::after{content:''; display:inline-block; width:7px; height:7px; margin:0 2px 0 9px; border:solid var(--chev);
+    border-width:0 2px 2px 0; vertical-align:1px; transform:rotate(-45deg)}
+
+  /* Guided's flag is an on/off switch drawn as a checkbox row: an empty box, a teal box with a ✓ when on
+     (the button's aria-label is what VoiceOver says, so it skips the ✓). No tint when on: the tint made
+     it look like the tour's note under it. Quick's compact "⚑ Flag" keeps its chip, the edge and the tint. */
+  #tab-log.guided #flagBtn{display:flex; align-items:center; gap:12px; min-height:52px; padding:10px 14px; color:var(--dim)}
+  #tab-log.guided #flagBtn b{color:var(--text)}
+  #tab-log.guided #flagBtn::before{content:''; flex:none; display:flex; align-items:center; justify-content:center; width:22px; height:22px;
+    box-sizing:border-box; border:2px solid #8b8b94; border-radius:6px; color:#101114; font-size:15px; font-weight:800; line-height:1}
+  #tab-log.guided #flagBtn.on{background:var(--card2); color:var(--dim); border-color:rgba(var(--accent-rgb),.55)}
+  #tab-log.guided #flagBtn.on::before{content:'✓'; background:var(--accent); border-color:var(--accent)}
+
+  /* Won / Lost before either is picked: an edge, white labels and a line between them, so it reads
+     as two buttons and not as a label beside the amount. Picked, it is green or red as before. */
+  .seg.wl:not(:has(.on)){box-shadow:inset 0 0 0 1px var(--edge)}
+  .seg.wl:not(:has(.on)) button{color:var(--text); border-radius:0}
+  .seg.wl:not(:has(.on)) button+button{box-shadow:inset 1px 0 0 var(--edge)}
+
+  /* The header's Pro pill reads "PRO ›" (the outline is on .propill span above). It never shrinks or
+     wraps: Japanese text breaks anywhere, and at 360pt beside "サンプルデータ" it read "PR / O". The
+     count gives way instead (its ellipsis). */
+  #navPro{flex:none}
+  #navPro span{white-space:nowrap}
+  #navPro span::after{content:''; flex:none; width:5px; height:5px; margin-left:4px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+    transform:rotate(-45deg)}
+
+  /* Readouts sit among controls, so they lose the fill a button has: a quiet rule at their left
+     instead (the readback under the box, Quick's "Saved as", a hand's short codes in History and on the
+     saved card), and "Saved as" in the body colour, not the tap colour. */
+  .readback,.prevline,.item code{background:none; border:0; border-left:2px solid var(--line); border-radius:0; padding-left:12px}
+  .prevline{color:var(--text)}
+  /* Static text is never teal (teal is the tap colour): the free hand's label takes a teal rule and
+     white words, and the replay's labels, the draw's name and Who?'s "You" go white or grey. */
+  #drillSpot .tastetag:not(.used){color:var(--text); background:none; border-left:2px solid var(--accent); border-radius:0; padding:3px 0 3px 10px}
+  #drillSpot .rep{color:var(--dim)}
+  .tag,.gld{color:var(--text); font-weight:600}
+  #drillHand .drawname:not(.dim){color:var(--text)}
+  .words .whorow button.you{color:var(--dim)}
+  /* The welcome card's chart chips are a picture: no button fill, the picked one in teal words only. */
+  #intro .ichart .sel span,#intro .ichart .sel span.on{background:none}
+
+  /* A free preview's answers, at full strength with a lock in each corner: they open the Pro screen, and
+     at .45 they read as dead buttons. The lock is the Library's CSS mask, so the free page holds no glyph. */
+  #studyDrill.lockspot #drillBtns .act{position:relative}
+  #studyDrill.lockspot #drillBtns .act::after{content:''; position:absolute; top:7px; right:8px; width:9px; height:11px; background:currentColor; opacity:.75;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14'%3E%3Crect x='1.5' y='6' width='9' height='7' rx='1.6'/%3E%3Cpath d='M3.6 6V4.3a2.4 2.4 0 0 1 4.8 0V6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat;
+            mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14'%3E%3Crect x='1.5' y='6' width='9' height='7' rx='1.6'/%3E%3Cpath d='M3.6 6V4.3a2.4 2.4 0 0 1 4.8 0V6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat}
+  /* ---- Log leads with the hand (1.2.1, David 11-20: "something to be really clear this is about saving hands") ----
+     The screen opens on what it is for: the title, with the form's two views beside it (Guided |
+     Quick moved up out of the form). Then one quiet card: the hand's game as one line that opens its
+     fields here (Change ⌄, Done ⌃), and under a hairline what a session does, "Optional", beside an
+     edged Start session. The past result shows with the fields. Save hand is the screen's one fill. */
+  .viewrow.loghd{margin:4px 2px 12px}
+  .loghd .loght{flex:1 1 auto; min-width:0}
+  .logtitle{margin:0; font-size:24px; font-weight:700; letter-spacing:-.022em; line-height:1.2; color:var(--text)}
+  .loghd .mini{display:block; margin-top:2px; line-height:1.3; text-wrap:balance}
+  /* Where the title and Guided | Quick don't fit on one line (German or Japanese at 320pt, with the
+     title or under an edit's bar), the switch starts its own line under the title's left edge, not
+     alone at the right. On one line the title's block still pushes it right. */
+  html:not([lang="en"]) .viewrow.loghd .seg.viewseg{margin-left:0}
+  /* The line under the title takes the title's width and wraps under it, so it never decides whether
+     Guided | Quick fits beside the title (pt-BR's "Palavras simples, passo a passo" pushed the switch
+     to its own row at 375 and 390 though the title fits beside it). */
+  html:not([lang="en"]) .loghd .loght .mini{width:0; min-width:100%}
+  #sessPanel{padding:2px 16px}
+  #sessPanel.running{padding:14px 16px}
+  .gamesum{display:flex; align-items:center; gap:10px; width:100%; min-height:54px; padding:0; background:none; border:0; color:var(--text);
+    font:inherit; font-size:17px; font-weight:600; text-align:left; letter-spacing:-.01em; cursor:pointer}
+  #gameSumText{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .gamesum .gsact{flex:none; display:inline-flex; align-items:center; color:var(--accent); font-size:15px; font-weight:600; letter-spacing:0}
+  .gamesum .gsact::after{content:''; flex:none; width:7px; height:7px; margin:0 3px 0 9px; border:solid var(--chev); border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg)}
+  .gamesum[aria-expanded="true"] .gsact::after{transform:translateY(2px) rotate(-135deg)}
+  .gamesum.wtlit #gameSumText{color:var(--accent)}
+  #sessPanel > #sessSetup{margin:0 0 14px}
+  #sessRow{margin-top:0}
+  #sessRow .sessgo{display:flex; align-items:center; gap:12px; min-height:62px; padding:9px 0; border-top:1px solid var(--line)}
+  #sessRow .sessgo .mini{flex:1 1 auto; min-width:0; margin:0; line-height:1.35; text-wrap:balance}
+  #sessRow .sessgo .btn{flex:none; width:auto; min-height:44px; padding:0 16px; font-size:16px; border-radius:12px}
+  /* Where the line beside Start session would be narrower than 7.5em, the button takes the next line at
+     the card's right edge (French at 320pt ran "chronomètre" under it; es, pt-BR and de broke the line
+     into three). Japanese breaks only at the catalog's phrase marks (it split セッ|ション). */
+  #sessRow .sessgo{flex-wrap:wrap; row-gap:10px}
+  #sessRow .sessgo .mini{flex:1 1 7.5em}
+  /* French and Portuguese: the line is long enough to wrap to 3 lines beside the button; give it the row and put Start session under it. */
+  html[lang="fr"] #sessRow .sessgo .mini{flex-basis:11em} html[lang="pt-BR"] #sessRow .sessgo .mini{flex-basis:9.5em}
+  #sessRow .sessgo .btn{margin-left:auto}
+  html[lang="ja"] #sessRow .sessgo .mini,html[lang="ja"] #sessRow .sessmeta{word-break:keep-all; overflow-wrap:anywhere}
+  #sessRow .sesspast{margin:-2px 0 14px}
+  #sessRow .sesspast .linkish{text-wrap:balance}
+  #sessPanel:not(.gameopen) #sessRow .sesspast{display:none}
+  /* The form starts at its first section now that the view switch sits above it. */
+  #handPanel > #wt1[hidden] + #posLab{margin-top:0}
+  #handPanel > #wt1:not([hidden]){margin-top:0}
+  /* A running session takes the same card, short: what and how long on one line, the count and an
+     edged End session on the next, the way out under them. The big clock stays on Home. */
+  #sessRow .sesscard{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:12px; row-gap:8px; text-align:left; padding:0}
+  #sessRow .sessline{grid-column:1; grid-row:1; justify-content:flex-start; min-width:0; font-size:17px}
+  #sessRow .sesstime{grid-column:2; grid-row:1; margin:0; font-size:24px; text-align:right}
+  #sessRow .sessmeta{grid-column:1; grid-row:2; margin:0}
+  #sessRow #sessEnd{grid-column:2; grid-row:2; width:auto; min-height:44px; padding:0 16px; font-size:16px; border-radius:12px}
+  #sessRow #sessDiscard{grid-column:1 / -1; grid-row:3; justify-self:start; margin:-6px -4px -10px !important; text-align:left}
+  /* 320pt in a longer language: beside End session the count broke into four lines ("0 Hände in |
+     dieser | Session | erfasst"; Japanese mid-word). There the count takes the card's width and End
+     session the next line, full width, as Home's two session buttons do when they don't fit. */
+  @media (max-width:359px){
+    html:not([lang="en"]) #sessRow .sessmeta{grid-column:1 / -1}
+    html:not([lang="en"]) #sessRow #sessEnd{grid-column:1 / -1; grid-row:3; width:100%}
+    html:not([lang="en"]) #sessRow #sessDiscard{grid-row:4}
+  }
 </style>
 </head>
 <body>
@@ -1210,9 +2030,10 @@
   <div class="panel" id="homeHealth" hidden></div>
   <div id="homeSession"></div>
   <section id="homeDaily" aria-label="Today’s hand" hidden></section>
-  <div class="tiles" id="homeTiles"></div>
   <div id="homeRoutes"></div>
   <div id="homePro" hidden></div>
+  <div id="homeRecords"></div>
+  <div id="homeHelp"></div>
 </section>
 
 <!-- ===================== LOG (capture) ===================== -->
@@ -1220,10 +2041,22 @@
   <div id="savedCard" hidden></div>
   <div id="wtCard" hidden></div>
   <div id="editBar" hidden>Editing a hand <button id="cancelEdit">Cancel</button></div>
-  <!-- The session is the frame the night hangs on; the hand form is the thing you use
-       fifteen times inside it. Two cards, in that order, so the screen reads as two jobs
-       instead of one wall of controls. -->
+  <!-- 1.2.1 (David 11-20: "something to be really clear this is about saving hands"): the screen says
+       what it is for, with the form's two views beside it. An edit hides the title (the bar above
+       says "Editing a hand"), and the row is the view switch and its line, as it was in the form. -->
+  <div class="viewrow loghd" id="logHead">
+    <div class="loght"><h2 class="logtitle" id="logTitle">Save a hand</h2>
+      <span class="mini"><span class="g-only">Plain words, step by step</span><span class="q-only">Shorthand, for speed</span></span></div>
+    <div class="seg viewseg" id="segView" role="group" aria-label="How the hand form looks">
+      <button data-v="guided">Guided</button><button data-v="quick">Quick</button>
+    </div>
+  </div>
+  <!-- The game and the session, in one quiet card above the hand. The game is one line ("Cash · 1/3 ·
+       Aria", Change ⌄) that opens its fields here; they are still saved on every hand. Under it the
+       session: what it does, "Optional", and an edged Start session. Save hand is the screen's one fill.
+       A running session takes the same card: what and how long, the count and End session. -->
   <div class="panel" id="sessPanel">
+    <button class="gamesum" id="gameSum" aria-expanded="false" aria-controls="sessSetup"><span id="gameSumText"></span><span class="gsact" id="gameSumAct"></span></button>
     <div id="sessSetup">
       <div class="row" id="setupRow">
         <div id="gameCol"><div class="lab" id="gameLab" style="margin-top:0">Game</div>
@@ -1243,20 +2076,14 @@
        save path; .g-only / .q-only parts show in one view, set by a class on #tab-log.
        The .wt lines are the first-hands walkthrough (LAUNCH_PLAN §4.2), one showing at a time. -->
   <div class="panel" id="handPanel">
-    <div class="viewrow">
-      <span class="mini"><span class="g-only">Plain words, step by step</span><span class="q-only">Shorthand, for speed</span></span>
-      <div class="seg viewseg" id="segView" role="group" aria-label="How the hand form looks">
-        <button data-v="guided">Guided</button><button data-v="quick">Quick</button>
-      </div>
-    </div>
     <div class="wt" id="wt1" hidden></div>
     <div class="lab" id="posLab"><span class="g-only">Your seat</span><span class="q-only">Position</span></div>
     <div class="grid8" id="posGrid" role="group" aria-labelledby="posLab"></div>
     <div class="posrow g-only">
       <span class="mini" id="posLine"></span>
-      <button class="minitog" id="posHelp" aria-label="Show the table: where each seat sits" aria-expanded="false" aria-controls="posFig">?</button>
+      <button class="minitog disc" id="posHelp" aria-expanded="true" aria-controls="posFig">Hide table</button>
     </div>
-    <div class="g-only" id="posFig" hidden></div>
+    <div class="g-only" id="posFig"></div>
 
     <div class="wt" id="wt2" hidden></div>
     <div class="row" id="cardRow" style="margin-top:10px">
@@ -1271,26 +2098,26 @@
       <div id="effCol">
         <label class="lab" style="margin-top:0" id="effLab" for="eff">Eff <span class="curSym">$</span></label>
         <input type="text" id="eff" inputmode="decimal" placeholder="300" autocomplete="off">
-        <p class="mini g-only" id="effHint">The shorter stack between you and the player you’re up against.</p>
+        <p class="mini g-only" id="effHint">Your chips when the hand began (or theirs, if they had fewer).</p>
       </div>
     </div>
 
     <div class="wt" id="wt3" hidden></div>
     <div class="lab" id="actionLab"><label for="action"><span class="g-only">What happened?</span><span class="q-only">Action <span class="hint">— taps below, or type anything</span></span></label>
-      <button class="minitog g-only" id="wordsBtn" aria-expanded="false" aria-controls="wordStrip">Buttons ▸</button></div>
+      <button class="minitog disc g-only" id="wordsBtn" aria-expanded="false" aria-controls="wordStrip">Show buttons</button></div>
     <div class="toks q-only" id="tokStrip"></div>
     <div class="words g-only" id="wordStrip" hidden><div class="whorow" id="whoRow" role="group" aria-label="Who did it"></div></div>
     <textarea id="action" placeholder="open15 c / (Ks7d2c) x b25 c"
       autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
     <div class="boardrow g-only" id="boardRow">
-      <button class="minitog" id="boardAdd">+ Flop / turn / river cards</button>
-      <span class="mini">Told in words? First tap the spot where the flop came.</span>
+      <button class="minitog opill" id="boardAdd">+ Flop / turn / river cards</button>
+      <span class="mini">Add the flop cards where your story reaches the flop.</span>
     </div>
     <div class="wt" id="wtAct" hidden></div>
     <div class="readback" id="readback" hidden></div>
 
     <div class="wt" id="wt4" hidden></div>
-    <div class="lab" id="resLab"><span class="q-only">Result &amp; note </span><span class="g-only"><b>Won or lost?</b> </span><span class="hint"><span class="q-only">· amount in </span><span class="g-only">Profit in </span><b id="amountUnitLab">$</b><span class="g-only">, optional.</span></span></div>
+    <div class="lab" id="resLab"><span class="q-only">Result &amp; note </span><span class="g-only"><b>Won or lost in this hand?</b> </span><span class="hint"><span class="q-only">· amount in </span><span class="g-only">Profit in </span><b id="amountUnitLab">$</b><span class="g-only">, optional.</span></span></div>
     <div class="row" id="resRow">
       <div class="seg wl" id="segWL" style="flex:0 0 32%" role="group" aria-label="Result">
         <button data-v="+">Won</button><button data-v="-">Lost</button>
@@ -1305,7 +2132,7 @@
     <label class="lab g-only" for="note" style="margin-top:0">A read on them, or a note to self <span class="hint">(optional)</span></label>
     <input type="text" id="note" aria-label="Note" placeholder="what you noticed, or would change" autocapitalize="off" autocomplete="off">
     <div class="q-only">
-    <div class="lab">Saved as <button id="fmtHelp" class="minitog">? Notation</button></div>
+    <div class="lab">Saved as <button id="fmtHelp" class="minitog disc" aria-expanded="false" aria-controls="fmtSheet">? Notation</button></div>
     <code id="livePrev" class="prevline">—</code>
     <div id="prevStreets" class="mini"></div>
     <div id="fmtSheet" hidden>
@@ -1327,13 +2154,16 @@
   </div>
 
 <div class="panel" id="resultPanel" hidden>
+    <!-- The form says what it is (the 1.2 release test, Rm2); an edit's bar names it instead.
+         Cash first, as Log's game switch and History's filter have it. -->
+    <h3 id="resHead">Add a result</h3>
     <div id="endBanner" hidden></div>
     <div id="resEditBar" hidden>Editing a result <button id="resEditCancel">Cancel</button></div>
     <div class="seg" id="segLog">
-      <button data-v="t" class="on">Tournament</button><button data-v="s">Cash session</button>
+      <button data-v="s" class="on">Cash session</button><button data-v="t">Tournament</button>
     </div>
 
-    <div id="formT">
+    <div id="formT" hidden>
       <div class="row"><div>
         <label class="lab" for="tDate">Date</label><input type="date" id="tDate">
       </div><div>
@@ -1342,7 +2172,7 @@
       <label class="lab" for="tEvent">Event</label>
       <input type="text" id="tEvent" placeholder="e.g. $150 Hold’em bounty" autocomplete="off">
       <div class="row"><div>
-        <label class="lab" for="tBuyin">Buy-in <span class="curSym">$</span></label><input type="text" id="tBuyin" inputmode="decimal" placeholder="150">
+        <label class="lab" for="tBuyin">Buy-in <span class="curSym">$</span></label><input type="text" id="tBuyin" inputmode="decimal" placeholder="0">
       </div><div>
         <label class="lab" for="tEntries">Entries <span class="hint">(times bought in)</span></label><input type="text" id="tEntries" inputmode="numeric" value="1">
       </div><div>
@@ -1364,24 +2194,25 @@
       <label class="lab" for="tNotes">Notes</label>
       <input type="text" id="tNotes" placeholder="key hands, blind levels, mood (optional)" autocomplete="off">
       <div class="gap"></div>
+      <p class="resline" id="tResLine"></p>
       <button class="btn" id="saveT">Save tournament</button>
     </div>
 
-    <div id="formS" hidden>
+    <div id="formS">
       <div class="row"><div>
         <label class="lab" for="sDate">Date</label><input type="date" id="sDate">
       </div><div>
         <label class="lab" for="sVenue">Venue</label><input type="text" id="sVenue" placeholder="venue" autocomplete="off">
       </div></div>
       <div class="row"><div>
-        <label class="lab" for="sStakes">Stakes</label><input type="text" id="sStakes" placeholder="1/3" autocapitalize="off">
+        <label class="lab" for="sStakes">Stakes</label><input type="text" id="sStakes" placeholder="e.g. 1/3" autocapitalize="off">
       </div><div>
-        <label class="lab" for="sHours">Hours</label><input type="text" id="sHours" inputmode="decimal" placeholder="5.5">
+        <label class="lab" for="sHours">Hours</label><input type="text" id="sHours" inputmode="decimal" placeholder="e.g. 5.5">
       </div></div>
       <div class="row"><div>
-        <label class="lab" for="sBuyin">Total buy-in <span class="curSym">$</span></label><input type="text" id="sBuyin" inputmode="decimal" placeholder="300">
+        <label class="lab" for="sBuyin">Total buy-in <span class="curSym">$</span></label><input type="text" id="sBuyin" inputmode="decimal" placeholder="0">
       </div><div>
-        <label class="lab" for="sCashout">Cash-out <span class="curSym">$</span></label><input type="text" id="sCashout" inputmode="decimal" placeholder="610">
+        <label class="lab" for="sCashout">Cash-out <span class="curSym">$</span></label><input type="text" id="sCashout" inputmode="decimal" placeholder="0">
       </div></div>
       <!-- Two different things. Tips paid from your chips are already out of your cash-out: kept, never
            taken off again (Progress shows their total). Expenses are money the cash-out
@@ -1398,6 +2229,7 @@
       <label class="lab" for="sNotes">Notes</label>
       <input type="text" id="sNotes" placeholder="(optional)" autocomplete="off">
       <div class="gap"></div>
+      <p class="resline" id="sResLine"></p>
       <button class="btn" id="saveS">Save session</button>
     </div>
   </div>
@@ -1435,6 +2267,7 @@
     <div class="list" id="logList"></div>
     <div class="gap"></div>
     <button class="btn ghost" id="addResult">+ Add a result</button>
+    <div id="resAfter"></div>
   </div>
   </div>
 </section>
@@ -1442,21 +2275,16 @@
 <!-- ===================== STUDY ===================== -->
 <section id="tab-study" hidden>
   <div class="seg" id="segStudy" style="margin-bottom:12px">
-    <button data-v="drill" class="on">Drill</button><button data-v="card">Cards</button><button data-v="odds">Odds</button><button data-v="lib">Library</button>
+    <button data-v="drill" class="on">Practice</button><button data-v="card">Charts</button><button data-v="odds">Odds</button><button data-v="lib">Guides</button>
   </div>
-  <!-- Free/Pro line (PLAN.md, LAUNCH_PLAN §2): Cards' 100bb first-in chart is free (study.js locks
-       the rest); Drill is part-free (preflop opens, 10 3-bet spots a day, your own hands) and the
-       Library's how-to and four beginner guides are free, the rest Pro (§8). applyStudyLock (app-ui)
-       shows this as a strip on Drill; the Library has its own panel, #libLock, under its free reads. -->
-  <div id="studyLock" hidden>
-    <div class="panel">
-      <h3 id="studyLockTitle">This part of Study comes with Pro</h3>
-      <p class="prognote" id="studyLockBody"></p>
-      <div class="emptycta"><button id="studyLockGo">See what Pro adds</button></div>
-    </div>
-  </div>
+  <!-- Free/Pro line (PLAN.md, LAUNCH_PLAN §2): Charts' 100bb first-in chart is free (study.js locks
+       the rest); Practice is part-free (preflop opens, 10 3-bet spots a day, one after-the-flop hand a
+       day, your own hands) and says so in one line under its stats (study.js renderStats); the
+       Library's how-to and four beginner guides are free, the rest Pro (§8), with its own panel,
+       #libLock, under its free reads. -->
   <!-- The differentiator sits at the top of the Drill segment (wireflow: "flagged hands sit at
-       the top"). Shown on Drill only — on Cards and Library its button had nothing to act on. -->
+       the top"), once something is flagged (David 11-16: Practice opens on the hand). Shown on
+       Drill only — on Cards and Library its button had nothing to act on. -->
   <div class="panel" id="studyLeaks" hidden></div>
   <div id="studyDrill">
     <div class="sel modes" id="drillMode"></div>
@@ -1492,30 +2320,30 @@
          and test_app holds both to FREE_PAGES. Each <b> is exactly its page's <title>: openGuide
          names the Guide window with it, and guide.js renames it after a "Next guide" link. -->
     <div class="panel" id="libStart">
-      <h3>Start here</h3>
-      <p class="mini" style="margin-top:0">Free. Short reads for someone who knows the rules and wants to start winning. They stay on the phone and work offline.</p>
+      <h3>Free guides</h3>
+      <p class="mini" style="margin-top:0">Short reads for someone who knows the rules and wants to start winning. They stay on the phone and work offline.</p>
       <a class="libitem" href="howto.html">
         <b>How to use Pocket Tells</b>
-        <span>The tour, in pictures: Home and Today’s hand, the drills and charts, settling a home game, logging a hand, Progress, your data and Pro.</span>
+        <span>The tour, in pictures: Home and Today’s hand, practice and charts, settling a home game, logging a hand, Progress, your data and Pro.</span>
         <em>Read →</em>
       </a>
       <a class="libitem" href="learn-position.html">
-        <b>Position: why acting last wins</b>
+        <b>Position: why acting last wins</b><small class="visuallyhidden gread">, read</small>
         <span>Same cards, different seat, different answer. The eight seats named, who acts when, and why the button makes money.</span>
         <em>Free guide · 3 min →</em>
       </a>
       <a class="libitem" href="learn-hands.html">
-        <b>Which hands to play</b>
+        <b>Which hands to play</b><small class="visuallyhidden gread">, read</small>
         <span>The free starting-hands chart in plain words: what each seat raises when everyone folds to you, why suited hands beat bigger offsuit ones, and how much to raise.</span>
         <em>Free guide · 3 min →</em>
       </a>
       <a class="libitem" href="learn-pot-odds.html">
-        <b>Pot odds: when a call pays</b>
-        <span>Two numbers decide most calls: what the call costs and how often your draw comes in. Both are in the free Cards tables.</span>
+        <b>Pot odds: when a call pays</b><small class="visuallyhidden gread">, read</small>
+        <span>Two numbers decide most calls: what the call costs and how often your draw comes in. Both are in the free tables in Charts.</span>
         <em>Free guide · 3 min →</em>
       </a>
       <a class="libitem" href="learn-leaks.html">
-        <b>Why home-game players lose</b>
+        <b>Why home-game players lose</b><small class="visuallyhidden gread">, read</small>
         <span>Four habits pay for everyone else’s night: limping, calling too much, chasing draws and playing on tilt. How to spot each, and the fix.</span>
         <em>Free guide · 3 min →</em>
       </a>
@@ -1528,7 +2356,7 @@
     </div>
     <div class="panel" id="libCourse">
       <h3>The course: from rules to regular</h3>
-      <p class="mini" style="margin-top:0">Nine chapters in the order a hand is played, about five minutes each. Each one ends with the drill that practices it.</p>
+      <p class="mini" style="margin-top:0">Nine chapters in the order a hand is played, about five minutes each. Each one ends with where to practice it.</p>
       <a class="libitem" href="course-opening.html" data-pro>
         <b>Opening: seats, sizes and limpers</b><small class="visuallyhidden provo">, Pro</small>
         <span>First in, over limpers and from the blinds: the ranges and raise sizes that hold up at a live 1/2 table where half the room limps.</span>
@@ -1632,7 +2460,7 @@
   </div>
   <div class="panel">
     <h3>Backup</h3>
-    <p class="mini">A backup file holds everything: hands, results, nights, drill answers and settings. Share it out of the app, to iCloud Drive say, so it survives deleting the app.</p>
+    <p class="mini">A backup file holds everything: hands, results, nights, practice answers and settings. Share it out of the app, to iCloud Drive say, so it survives deleting the app.</p>
     <button class="btn ghost" id="expJson">Save backup file</button><div class="gap"></div>
     <button class="btn ghost" id="expCsv">Export results as a spreadsheet (CSV)</button>
     <p class="mini" style="margin:6px 2px 0">Cash sessions and tournaments, one row each, for your own records. It isn’t a backup: only the backup file restores.</p><div class="gap"></div>
@@ -1646,9 +2474,14 @@
   <div class="panel">
     <h3>Currency</h3>
     <div class="seg" id="segCur">
-      <button data-v="$" class="on">$</button><button data-v="€">€</button><button data-v="£">£</button><button data-v="¥">¥</button>
+      <button data-v="$" class="on">$</button><button data-v="€">€</button><button data-v="£">£</button><button data-v="¥">¥</button><button data-v="R$">R$</button>
     </div>
     <p class="mini">Changes the symbol only. Amounts aren’t converted.</p>
+  </div>
+  <div class="panel">
+    <h3>Language</h3>
+    <div class="sel" id="langPick"></div>
+    <p class="mini" style="margin-bottom:0">Every language but English is a machine translation.</p>
   </div>
   <div class="panel">
     <h3>Getting started</h3>
@@ -1674,10 +2507,10 @@
 
   <div class="panel">
     <h3>About</h3>
-    <p class="mini" style="margin-top:0"><b>Pocket Tells</b> <span id="appVersion"></span></p>
-    <p class="prognote">Log the hands that mattered in seconds, then drill the spots you got wrong. Everything stays on this phone: no account, no server, no analytics.</p>
-    <p class="prognote"><b>What the drill answers are.</b> Good practice answers, not perfect ones; close calls are marked close.</p>
-    <p class="prognote">Technically: preflop push/fold comes from an approximate-Nash solve; postflop is a heuristic engine calibrated by simulation. Both are checked against brute-force equity, and spots near a decision boundary are shown as a mix rather than a right answer. It’s a practice tool, not a full postflop solver. If a spot really matters, check it in one.</p>
+    <p class="mini ver" style="margin-top:0"><b>Pocket Tells</b> <span id="appVersion"></span></p>
+    <p class="prognote">Log the hands that mattered in seconds, then practice the spots you got wrong. Everything stays on this phone: no account, no server, no analytics.</p>
+    <p class="prognote"><b>What the answers in Practice are.</b> Good practice answers, not perfect ones; close calls are marked close.</p>
+    <p class="prognote">Technically: preflop push/fold comes from an approximate-Nash solve; postflop is a heuristic engine calibrated by simulation. Both are checked against brute-force equity, and spots near a decision boundary are shown as close rather than right or wrong. It’s a practice tool, not a full postflop solver. If a spot really matters, check it in one.</p>
     <div id="proRow" hidden>
       <button class="btn ghost" id="restorePurchase">Restore purchases</button>
       <div class="gap"></div>
@@ -1688,11 +2521,11 @@
       <button class="btn ghost" id="reportProblem">Report a problem</button>
       <div class="gap"></div>
     </div>
-    <button class="btn ghost" id="showCredits">Acknowledgments</button>
+    <button class="btn ghost" id="showCredits" aria-expanded="false" aria-controls="credits">Acknowledgments</button>
     <div id="credits" hidden>
-      <p class="mini" style="margin-bottom:0">The real hands in the Flop, Turn, River and Full hands drills are derived from the Poker Hand History (PHH) dataset, © 2024–2025 Universal, Open, Free, and Transparent Computer Poker Research Group, used under the MIT License.</p>
-      <p class="mini">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
-      <p class="mini" style="margin-bottom:0">THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+      <p class="mini" style="margin-bottom:0">The real hands in Flop, Turn, River and Full hands practice are derived from the Poker Hand History (PHH) dataset, © 2024–2025 Universal, Open, Free, and Transparent Computer Poker Research Group, used under the MIT License.</p>
+      <p class="mini" translate="no">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+      <p class="mini" style="margin-bottom:0" translate="no">THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
       <p class="mini" style="margin-bottom:0">Those are anonymized six-player hands from a public research dataset, not hands played by anyone using this app.</p>
     </div>
   </div>
@@ -1710,10 +2543,11 @@
   <div id="tableSettle">
     <div class="panel" id="settleFormPanel">
       <div id="settleEditBar" hidden><span id="settleEditWhat">Editing a night</span> <button id="settleEditCancel">Cancel</button></div>
-      <h3>Home-game settle-up</h3>
-      <p class="mini">What each player put in and what they left with. Save the night and this works out the fewest payments that square everyone. Use the same names each night and the Leaderboard builds itself.</p>
+      <div class="sethd"><h3>Home-game settle-up</h3><button type="button" class="setclear" id="settleClear" hidden>Clear</button></div>
+      <p class="setline">What each player put in, and what they left with.</p>
       <label class="lab" for="settleDate">Date</label>
       <input type="date" id="settleDate" style="margin-bottom:6px">
+      <div id="settleTools" hidden></div>
       <div id="settleRows"></div>
       <button class="btn ghost" id="settleAdd">Add player</button>
       <div class="gap"></div>
@@ -1726,11 +2560,16 @@
 </section>
 
 <!-- ===================== PRO (pushed from anywhere locked, Home, the header pill, Settings) =====================
-     Rebuilt for 1.1 (NEXT_VERSIONS §1.1a): one screen. A promise line; three benefit lines
-     (#proBens, drawn by renderPro in the order the tap asks for: openPro(from) puts the one it
-     came from first and opens it); the price big; the ownership line; one honest anchor; the
-     proof line; "Everything you log stays free →" opening the free list; and ONE buy button fixed
-     at the foot above the tab bar, Restore small under it. Teal is that button and nothing else.
+     Rebuilt for 1.2 (David, 2026-11-22: "images over text as much as possible … the 14.99 should be
+     clear not a subscription … the main highlights around charts/practices/historical analysis"):
+     the promise line; four picture tiles in a 2×2 grid (#proBens, drawn by renderPro: Practice every
+     spot, Every chart, See where you win, Guides & more), each a drawing with a short name, and a tap
+     on one opens its larger picture and its two or three lines in a panel under its row (the tile the
+     lock tap came from is first and edged, its panel one tap away, so the price is on the first screen
+     whatever the way in); then the price big with "One-time purchase" and "Not a subscription";
+     the ownership and proof lines; "Everything you log stays free →"; and ONE buy button fixed at the
+     foot above the tab bar, Restore small under it. The accent colours the pictures; the one filled
+     accent control is still the buy button. No competitor comparison.
      While IAP_READY is false (a web or pre-plugin build) the buy row stays hidden and the test-build
      note + unlock code are the only path: a buy button that cannot buy is the same sin as a
      Restore button that restores nothing (App Review 3.1.1 keeps the code out of store builds). -->
@@ -1742,13 +2581,15 @@
   </div>
   <div id="proPitch">
     <h2 class="propromise"><span class="nowrap">All of Pocket Tells.</span> <span class="nowrap">Yours for good.</span></h2>
-    <div class="probens" id="proBens"></div>
-    <p class="proprice" id="proPrice"><b class="proPriceVal">$14.99</b> <span>once, no subscription</span></p>
+    <div class="progrid" id="proBens"></div>
+    <div class="propricebox">
+      <p class="proprice" id="proPrice"><b class="proPriceVal">$14.99</b></p>
+      <ul class="proterms"><li>One-time purchase</li><li>Not a subscription</li></ul>
+    </div>
     <p class="proown">Unlocks today · on your devices and for up to 5 family members · never renews · Restore is free</p>
-    <p class="proanchor">Most poker trackers and trainers are subscriptions. This is one payment.</p>
     <p class="proproof">No account · works offline · nothing leaves this phone.</p>
     <p class="profreego"><button class="linkish" id="proFreeGo" aria-expanded="false" aria-controls="proFree">Everything you log stays free →</button></p>
-    <p class="mini profree" id="proFree" hidden>Free forever, with or without Pro: logging, sessions, history, settle-up and nights, the starting-hands chart (100bb) and backups. In Progress, free too: Swings and bankroll, with example or typed-in numbers. In Study, free too: preflop drills on when to raise first, 10 <span class="nowrap">re-raise (3-bet)</span> spots a day, your own flagged hands replayed later with fresh eyes, the odds calculator, and the four beginner guides. Pro runs entirely on this phone, like everything else.</p>
+    <p class="mini profree" id="proFree" hidden>Free forever, with or without Pro: logging, sessions, history, settle-up and nights, the starting-hands chart (100bb) and backups. In Progress, free too: Swings and bankroll, with example or typed-in numbers. In Study, free too: preflop practice on when to raise first, 10 <span class="nowrap">re-raise (3-bet)</span> spots a day, one after-the-flop hand a day, your own flagged hands replayed later with fresh eyes, the odds calculator, and the four beginner guides. Pro runs entirely on this phone, like everything else.</p>
     <p class="mini" id="proBuyNote" hidden>Test build: purchases aren’t switched on yet. If you were given an unlock code, enter it below.</p>
     <div class="panel" id="proCodePanel">
       <h3>Unlock code</h3>
@@ -1803,7 +2644,7 @@
 </div>
 
 <div id="sheet" role="dialog" aria-labelledby="sheetTitle" hidden>
-  <h4><span id="sheetTitle">Pick cards</span>
+  <h4><span id="sheetTitle">Pick cards</span><span id="sheetHint" hidden></span>
     <span id="boardPrev" hidden><span id="boardCards"></span><button id="bsBoard" aria-label="Remove the last board card" style="min-width:44px;min-height:44px">⌫</button></span>
   </h4>
   <div class="ranks" id="rankGrid"></div>
