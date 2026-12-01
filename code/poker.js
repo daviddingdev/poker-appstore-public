@@ -282,7 +282,7 @@
   // ONLY in wars — squeezing TT/99 is standard. Overrides carry a `note` so the
   // feedback explains them instead of printing a band the verdict contradicts.
   // A note the free tier can show (the chained "they 3-bet you" spot at 100bb) also carries
-  // `plain`: the same claims in words for someone who knows the rules but not the slang
+  // `plain`: the same claims in words for someone who knows what Poker basics (learn-basics.html) teaches but not the slang
   // (LAUNCH_PLAN §4b). Pro reads `note`. Edit them together — they are one explanation.
   // The notes are text in the app's language; {hand} is hand notation (AKs, QQ), {depth} a stack in big blinds.
   function raiseWarAdjust(v, depth, label, kind) {

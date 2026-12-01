@@ -789,6 +789,9 @@
   /* "Try today's hand" focuses the card's first answer (VoiceOver lands on it) without drawing a ring
      round it: a ring on Fold, before anything is answered, read as the app's pick. Gone on blur. */
   #homeDaily .act.quietfocus:focus{outline:none}
+  /* The intro focuses Next for VoiceOver (syncModal); while card 1 is unanswered Next is the quiet ghost,
+     and WebKit's blue focus ring made it the loudest thing on the card (1.2.1 simulator pass). */
+  #introNext.ghost:focus{outline:none}
   #intro .dots{display:flex; gap:7px; justify-content:center; padding:14px 0 4px}
   #intro .dots i{width:7px; height:7px; border-radius:99px; background:var(--line); display:block}
   #intro .dots i.on{background:var(--accent)}
@@ -1036,10 +1039,12 @@
   .cellread .ca.in{background:var(--accent); color:#14161b} .cellread .ca.tb{background:#e0703e; color:#1a0d06} .cellread .ca.cl{background:var(--green); color:#0c1410}
   .g13[data-sel]{outline:2px solid var(--text); outline-offset:1px; position:relative; z-index:1}
   #cardGrid .lg,#studyCard .sel button,#studyCard .sel .sl,#cardMeta,#cardRef summary{font-size:15px}
-  /* Guides: the four free guides numbered 1 to 4 (a counter, as the course is) and ticked once opened (P80). */
+  /* Guides: the four free guides numbered 1 to 4 (a counter, as the course is) and ticked once opened (P80).
+     Poker basics (learn-basics.html, 1.2.1) is ticked too but not numbered: it sits before guide 1,
+     and "Free guide 1 of 4" and the store's "four short guides" stay true. */
   #libStart{counter-reset:gd}
-  #libStart .libitem[href^="learn-"]{counter-increment:gd}
-  #libStart .libitem[href^="learn-"] b::before{content:counter(gd) " · "; color:var(--accent)}
+  #libStart .libitem[href^="learn-"]:not([href="learn-basics.html"]){counter-increment:gd}
+  #libStart .libitem[href^="learn-"]:not([href="learn-basics.html"]) b::before{content:counter(gd) " · "; color:var(--accent)}
   #libStart .libitem.done b::after{content:''; display:inline-block; width:5px; height:10px; margin:0 2px 3px 10px;
     border:solid var(--accent); border-width:0 2.5px 2.5px 0; transform:rotate(45deg)}
   #libStart .libitem:not(.done) .gread{display:none}
@@ -1219,6 +1224,17 @@
   #wtAct{margin:8px 0 0}
   body.typing #wtAct{display:none}         /* the keyboard is up: the readback needs the room */
   .lab.wtlit{color:var(--accent)}
+  /* The tips (1.2.1, app-ui): the walkthrough's line under a row of answers, and a still ring on each
+     answer in the row (.tiplit). No pulse, no dimming. The count Practice's tip is about, in the accent. */
+  .wt.tipline{margin:12px 0 0}
+  .tiplit > .act{outline:2px solid var(--term, var(--accent)); outline-offset:2px}
+  #drillSpot .tipc{color:var(--accent)}
+  /* On Today's hand's felt: the felt's own light accent for the ring (--term, as its words), the felt's
+     text colour for the line, and a ring on Fold even while "Try today's hand" has quietly focused it:
+     with every answer ringed, no one ring reads as the app's pick. */
+  #homeDaily .tipline{color:#eef5f0; background:rgba(0,0,0,.2); border-left-color:var(--term)}
+  #homeDaily .tipline .wtskip{color:rgba(238,245,240,.84)}
+  #homeDaily .tiplit > .act.quietfocus:focus{outline:2px solid var(--term); outline-offset:2px}
   /* Lit by the tour, the flag gets the hint's own left bar: a full accent border read as "on". */
   #flagBtn.wtlit{box-shadow:inset 3px 0 0 var(--accent)}
   #wtCard{border:1px solid rgba(75,208,94,.35); border-radius:14px; padding:12px 14px; margin-bottom:10px;
@@ -1263,6 +1279,12 @@
   /* Seat chips: "UTG–LJ" is the one long name, so it takes the width it needs and never breaks
      at the dash on a 320pt phone; the short codes share the rest. */
   .sel.sub.seats button{flex:1 1 auto; white-space:nowrap; padding:9px 3px}
+  /* Free (1.2.1): each seat chip its word over its code, small, as Log's Guided seat buttons, in rows of
+     three and two (five words don't fit one phone line, and wrapping on its own it left Small blind alone). */
+  .sel.sub.seats.words{flex-wrap:wrap}
+  .sel.sub.seats.words button{flex:1 1 28%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:5px 4px; line-height:1.15}
+  .sel.sub.seats.words .sc{font:600 10.5px/1 ui-monospace,Menlo,monospace; color:var(--dim)}
+  .sel.sub.seats.words button.on .sc{color:var(--accent)}
   .sel button{position:relative} .sel button .lkic{position:absolute; top:5px; right:6px; width:8px; height:10px; opacity:.7}
   .cardlock{padding:6px 0 2px} .cardlock h3{margin-top:0}
   .sel.sub .sl{flex:0 0 auto; color:var(--dim); font-size:12.5px; font-weight:500; padding-right:2px}
@@ -1405,6 +1427,25 @@
     border-radius:14px; background:var(--face); color:#123526; font-size:17px; font-weight:700; font-family:inherit}
   #homeDaily .dcta span{font-size:18px; line-height:1; margin-top:-2px}
   #homeDaily .dfoot{font-size:15px; color:rgba(238,245,240,.84); text-align:center; margin:8px 0 0}
+  /* 1.2.1: under the answered card, the day's moment (3, 7 or 30 days running), the month as a grid of
+     dots beside the Share button, then the foot. A day right is a filled dot, a day wrong a ring (fill
+     and shape, not hue alone, as the week's chips); a rest day that kept the run a small accent dot; a
+     day not played the same faint dot as a day to come, so a gap is nothing to make up. */
+  #homeDaily .dmoment{font-size:15px; font-weight:650; color:#fff; text-align:center; margin:12px 0 0; text-wrap:balance}
+  #homeDaily .dmoment span{color:#9ff0dc}
+  #homeDaily .dmrow{display:flex; align-items:center; justify-content:space-between; gap:12px; margin:12px 2px 0}
+  #homeDaily .dmo{display:flex; flex-direction:column; gap:4px; min-width:0}
+  #homeDaily .dmn{font-size:15px; font-weight:600; color:rgba(238,245,240,.84); white-space:nowrap}
+  #homeDaily .dmgrid{display:grid; grid-template-columns:repeat(7, 11px); gap:4px; justify-items:center; align-items:center}
+  #homeDaily .dm{width:11px; height:11px; border-radius:50%; box-sizing:border-box}
+  #homeDaily .dm.x{visibility:hidden}
+  #homeDaily .dm.r{background:#2fb35a}
+  #homeDaily .dm.w{border:1.5px solid rgba(238,245,240,.62)}
+  #homeDaily .dm.rest{width:6px; height:6px; background:#9ff0dc; opacity:.8}
+  #homeDaily .dm.o{width:4px; height:4px; background:rgba(238,245,240,.28)}
+  #homeDaily .dm.t{border:1.5px dashed rgba(158,240,220,.9)}
+  #homeDaily .dshare{display:inline-flex; align-items:center; gap:7px; flex:none; min-height:44px; padding:0 16px; border-radius:14px;
+    border:1.5px solid rgba(158,240,220,.55); background:rgba(0,0,0,.14); color:#9ff0dc; font:inherit; font-size:15px; font-weight:650}
   /* The week: a poker chip with a ✓ for a day right; a miss is a dim ring with its ✕ in the felt's
      body colour (1.2 RC, Pm13: red chips with a white ✕ read "0 for 2" at the top of Home and looked
      like close buttons). Right and wrong differ by fill and mark, not by hue alone. */
@@ -1741,11 +1782,13 @@
   @media (max-width:359px){ html:not([lang="en"]) #drillBtns.three .act{font-size:14px} }
   /* Japanese: short text breaks at phrase boundaries (the catalog marks them with U+200B), never
      mid-word; overflow-wrap is the safety net for a phrase wider than its box. Long paragraphs keep
-     the normal rules. Small kana and ー never start a line. */
+     the normal rules, but for Today's hand's free reason (1.2.1: its catalog lines are marked now; it broke
+     mid-word on an SE). Small kana and ー never start a line. */
   html[lang="ja"] body{line-break:strict}
   html[lang="ja"] button,html[lang="ja"] h1,html[lang="ja"] h2,html[lang="ja"] h3,html[lang="ja"] summary,
   html[lang="ja"] .lab,html[lang="ja"] label,html[lang="ja"] .libitem b,html[lang="ja"] .tastetag,
   html[lang="ja"] #homeDaily .dq,html[lang="ja"] #homeDaily .dturn,html[lang="ja"] #homeDaily .dspot,
+  html[lang="ja"] #homeDaily .dline.dfree,html[lang="ja"] #homeDaily .dmoment,html[lang="ja"] .tipline .wtt,
   html[lang="ja"] #intro .dspot,html[lang="ja"] #drillSpot,html[lang="ja"] #drillQ,html[lang="ja"] .proterms li,
   html[lang="ja"] .pdetail .prolist li,html[lang="ja"] #proHaveHow,html[lang="ja"] #proFree{word-break:keep-all; overflow-wrap:anywhere}
   /* Today's hand answered: the lesson goes under the cards, full width, at every width (the all-in day's
@@ -2295,6 +2338,7 @@
       <div id="drillHand"></div>
       <div id="drillQ"></div>
       <div id="drillBtns"></div>
+      <div id="drillTip" hidden></div>
       <div id="drillFb" hidden></div>
     </div>
     <div class="panel" id="drillStats"></div>
@@ -2321,7 +2365,17 @@
          names the Guide window with it, and guide.js renames it after a "Next guide" link. -->
     <div class="panel" id="libStart">
       <h3>Free guides</h3>
-      <p class="mini" style="margin-top:0">Short reads for someone who knows the rules and wants to start winning. They stay on the phone and work offline.</p>
+      <p class="mini" style="margin-top:0">Short reads, all on the phone. New to poker? Start with Poker basics.</p>
+      <!-- Poker basics (1.2.1, the beginner pass §6): the rules themselves, first and unnumbered, so
+           "Free guide 1 of 4" stays true. Its own block, so the translation of the list under it
+           (one run of inline links) is untouched by it. -->
+      <div>
+      <a class="libitem" href="learn-basics.html">
+        <b>Poker basics</b><small class="visuallyhidden gread">, read</small>
+        <span>What beats what, how a hand goes, your choices, and where you sit.</span>
+        <em>Free · start here · 3 min →</em>
+      </a>
+      </div>
       <a class="libitem" href="howto.html">
         <b>How to use Pocket Tells</b>
         <span>The tour, in pictures: Home and Today’s hand, practice and charts, settling a home game, logging a hand, Progress, your data and Pro.</span>
@@ -2487,6 +2541,7 @@
     <h3>Getting started</h3>
     <button class="btn ghost" id="introAgain">Show the intro again</button><div class="gap"></div>
     <button class="btn ghost" id="wtAgain">Walk me through logging a hand</button><div class="gap"></div>
+    <div id="tipsAgainRow"><button class="btn ghost" id="tipsAgain">Show the tips again</button><div class="gap"></div></div>
     <button class="btn ghost" id="howtoOpen">How to use Pocket Tells</button><div class="gap"></div>
     <button class="btn ghost" id="sampleBtn">Add sample data</button>
     <p class="mini" style="margin-bottom:0">Sample data shows what the app looks like with a few months of play in it. Removing it never touches anything you logged yourself.</p>
@@ -2551,7 +2606,7 @@
       <div id="settleRows"></div>
       <button class="btn ghost" id="settleAdd">Add player</button>
       <div class="gap"></div>
-      <button class="btn" id="settleSave">Save this night</button>
+      <button class="btn" id="settleSave">Work out who pays</button>
     </div>
     <div class="panel" id="settleOut" hidden></div>
   </div>

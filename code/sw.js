@@ -1,8 +1,8 @@
-const CACHE = 'pokerlog-v158';
+const CACHE = 'pokerlog-v159';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './i18n.js', './storage.js',
   './playbook.html', './horse.html', './howto.html', './privacy.html', './guide.js',
-  // The Library's guides (LAUNCH_PLAN §8): four free, nine Pro chapters, one shared stylesheet.
-  './learn.css', './learn-position.html', './learn-hands.html', './learn-pot-odds.html', './learn-leaks.html',
+  // The Library's guides (LAUNCH_PLAN §8): Poker basics and four free guides, nine Pro chapters, one shared stylesheet.
+  './learn.css', './learn-basics.html', './learn-position.html', './learn-hands.html', './learn-pot-odds.html', './learn-leaks.html',
   './course-opening.html', './course-facing-raise.html', './course-reraised.html', './course-ranges.html',
   './course-flop.html', './course-facing-bets.html', './course-turn-river.html', './course-live-field.html',
   './course-results.html',
