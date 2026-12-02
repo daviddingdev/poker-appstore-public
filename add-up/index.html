@@ -51,11 +51,11 @@
 <p class="why">Usually a miscounted stack or a forgotten extra buy-in.</p>
 <p class="more">Buy-ins and cash-outs in, who pays whom out. Free in the app.</p>
 
-<a class="badge" id="get" href="https://apps.apple.com/app/apple-store/id6806831904?pt=129382244&amp;ct=ep-add-up&amp;mt=8">
+<a class="badge" id="get" href="https://apps.apple.com/app/id6806831904?ppid=c5567c9e-152d-445f-80c4-9916e4868a64&amp;pt=129382244&amp;ct=ep-add-up&amp;mt=8">
   <img src="../img/app-store-badge.svg" alt="Download on the App Store">
 </a>
 
-<p class="note">No account. No subscription. Everything stays on your iPhone.<br>
+<p class="note">No account. No subscription. Your hands stay on your iPhone.<br>
 Free to download; Pro is a one-time upgrade.<br>
 In English, Español, Português, Deutsch, Français, 日本語 and 中文.</p>
 
@@ -66,13 +66,13 @@ In English, Español, Português, Deutsch, Français, 日本語 and 中文.</p>
 </p>
 
 <script>
-  // The ad links carry ?ct=<campaign>, so App Store Connect can tell Facebook from Instagram.
+  // The badge opens the custom product page (ppid, live 2026-12-01, issue #8). The ad links carry ?ct=<campaign>, so App Store Connect can tell Facebook from Instagram.
   // Only a short plain token passes; anything else keeps ct=ep-add-up. Nothing is stored or sent.
   (function () {
     var ct = new URLSearchParams(location.search).get('ct');
     if (ct && /^[a-z0-9-]{1,40}$/.test(ct)) {
       document.getElementById('get').href =
-        'https://apps.apple.com/app/apple-store/id6806831904?pt=129382244&ct=' + ct + '&mt=8';
+        'https://apps.apple.com/app/id6806831904?ppid=c5567c9e-152d-445f-80c4-9916e4868a64&pt=129382244&ct=' + ct + '&mt=8';
     }
   })();
 </script>

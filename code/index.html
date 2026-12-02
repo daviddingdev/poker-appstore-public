@@ -838,6 +838,13 @@
   .sharealt{margin:14px 0 10px; text-align:center; font-size:15px}
   .emptycta button{background:var(--card2); color:var(--text); border:1px solid transparent;
     border-radius:12px; padding:12px 14px; font-size:15px; font-weight:500; min-height:44px}
+  /* Progress's results card panel (1.2.1): Show amounts as a 44pt row, then the three shares, one under
+     another (a month's name in German, a session's in French: three across would not fit at 320). */
+  #progShare .shamt{display:flex; align-items:center; gap:10px; min-height:44px; margin-top:6px; font-size:15px; color:var(--text)}
+  #progShare .shamt input{width:22px; height:22px; margin:0; accent-color:var(--accent); flex:none}
+  #progShare .shbtns{flex-direction:column}
+  #progShare .shbtns button{display:flex; justify-content:space-between; align-items:center; text-align:left}
+  #progShare .prognote{font-size:15px}
   /* ---- study: your own hands in the rotation ---- */
   .tag{display:inline-block; font-size:13px; font-weight:600; color:var(--accent); padding:0; margin-bottom:2px}
   .mixbars{margin:11px 0 4px}
@@ -1788,7 +1795,7 @@
   html[lang="ja"] button,html[lang="ja"] h1,html[lang="ja"] h2,html[lang="ja"] h3,html[lang="ja"] summary,
   html[lang="ja"] .lab,html[lang="ja"] label,html[lang="ja"] .libitem b,html[lang="ja"] .tastetag,
   html[lang="ja"] #homeDaily .dq,html[lang="ja"] #homeDaily .dturn,html[lang="ja"] #homeDaily .dspot,
-  html[lang="ja"] #homeDaily .dline.dfree,html[lang="ja"] #homeDaily .dmoment,html[lang="ja"] .tipline .wtt,
+  html[lang="ja"] #homeDaily .dline.dfree,html[lang="ja"] #homeDaily .dmoment,html[lang="ja"] .tipline .wtt,html[lang="ja"] #progShare .prognote,html[lang="ja"] #progShare .shbtns button,
   html[lang="ja"] #intro .dspot,html[lang="ja"] #drillSpot,html[lang="ja"] #drillQ,html[lang="ja"] .proterms li,
   html[lang="ja"] .pdetail .prolist li,html[lang="ja"] #proHaveHow,html[lang="ja"] #proFree{word-break:keep-all; overflow-wrap:anywhere}
   /* Today's hand answered: the lesson goes under the cards, full width, at every width (the all-in day's
@@ -2152,6 +2159,7 @@
     <div class="words g-only" id="wordStrip" hidden><div class="whorow" id="whoRow" role="group" aria-label="Who did it"></div></div>
     <textarea id="action" placeholder="open15 c / (Ks7d2c) x b25 c"
       autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
+    <div class="wt tipline" id="micTip" role="note" hidden></div>
     <div class="boardrow g-only" id="boardRow">
       <button class="minitog opill" id="boardAdd">+ Flop / turn / river cards</button>
       <span class="mini">Add the flop cards where your story reaches the flop.</span>
