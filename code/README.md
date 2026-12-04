@@ -5,7 +5,7 @@ what the phone actually executes.
 
 | File | Lines | What it demonstrates |
 |---|---:|---|
-| [`storage.js`](storage.js) | 173 | **The interesting one.** Append-structured writes with a compacting pass, quota treated as an event rather than an error, and a shedding order that drops recomputable data before it ever touches a source record. Built on the assumption that the platform *will* reclaim storage, not that it might. |
+| [`storage.js`](storage.js) | 173 | **The interesting one.** A synchronous localStorage working copy, and a native mirror in the app's Documents folder written as two alternating slots per key, so a write that dies mid-file only damages the slot being written; a quota sentinel marks when the mirror is newer. Built on the assumption that iOS *will* evict the working copy. |
 | [`postflop.js`](postflop.js) | 819 | The spot engine: board texture, equity, and drill generation built from the user's own logged hands rather than a generic curriculum. |
 | [`poker.js`](poker.js) | 465 | The hand model and the shorthand parser — deliberately forgiving about order and spacing, because an unlogged hand is worth nothing and capture friction is the binding constraint. |
 | [`handeval.js`](handeval.js) | 165 | Seven-card evaluator. Small, allocation-light, and exercised by an exhaustive test rather than trusted. |
@@ -15,7 +15,7 @@ what the phone actually executes.
 | [`test/test_handeval.js`](test/test_handeval.js) | 82 | Evaluator correctness. |
 | [`test/test_ui_smoke.js`](test/test_ui_smoke.js) | 582 | Headless UI smoke pass over the whole shell. |
 
-| [`index.html`](index.html) | 2445 | **The entire app shell** — four tabs, no framework, no build step. Worth reading as an argument that a product this size does not need one. |
+| [`index.html`](index.html) | 2445 | **The entire app shell** — five tabs, no framework, no build step. Worth reading as an argument that a product this size does not need one. |
 | [`study.js`](study.js) | 1841 | The drill and review surface, generated from the user's own logged hands. |
 | [`horse.html`](horse.html) | 185 | The mixed-game mode, kept separate so the main shell stays one concern. |
 
