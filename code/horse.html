@@ -3,25 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#18181b">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#eceefb">
+<meta name="color-scheme" content="light">
 <title>HORSE Cheat Sheet</title>
 <style>
+  /* The app's light theme (2026-12, "morning table"): the page is white inside the app's white
+     Guide sheet, panels a quiet lavender, ink words, indigo links and bets, the app's text-safe green. */
   :root{
-    --bg:#f6f6f4; --panel:#ffffff; --ink:#1b1c1e; --ink2:#55585e; --ink3:#84878d;
-    --line:rgba(0,0,0,.12); --line2:rgba(0,0,0,.07);
-    --val:#1d7a52; --warn:#a8701a; --info:#2c6fb0; --accent:#7a52c4;
-  }
-  /* These guides render inside the app, which is dark in every iOS appearance — so they
-     are too. (Following the OS put a cream page inside the dark app in light mode.) */
-  @media all{
-    :root{ --bg:#18181b; --panel:#232327; --ink:#f3f3f5; --ink2:#a9a9b1; --ink3:#7a7a83;
-      --line:rgba(255,255,255,.14); --line2:rgba(255,255,255,.07);
-      --val:#56c79a; --warn:#e0a64e; --info:#5fa3e0; --accent:#45d2b4; }
+    --bg:#ffffff; --panel:#ffffff; --lip:#cdd1ee; --ink:#191b3f; --ink2:#5d6088; --ink3:#5d6088;
+    --line:#daddf3; --line2:#dadcf1;
+    --val:#0a7046; --warn:#8a5a00; --info:#3f45c9; --accent:#3f45c9;
   }
   *{box-sizing:border-box}
+  .card,.rule,.lead,.walk{box-shadow:0 3px 0 var(--lip)}   /* white sheets on the app's hard lip */
   body{margin:0; background:var(--bg); color:var(--ink);
-    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:0 calc(20px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom))
+    font:500 15px/1.6 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:0 calc(20px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom))
       calc(20px + env(safe-area-inset-left));}
   .wrap{max-width:1120px; margin:0 auto}
   .backlink{display:inline-flex; align-items:center; min-height:44px; padding:10px 4px;
@@ -68,7 +64,7 @@
 <body>
 <div class="wrap">
 
-<a class="backlink" href="index.html#study">‹ Back to Study</a>
+<a class="backlink" href="index.html#study">‹ Back to Practice</a>
 
 <header>
   <h1>HORSE Cheat Sheet</h1>

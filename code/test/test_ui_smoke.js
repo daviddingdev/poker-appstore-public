@@ -28,6 +28,7 @@ global.fetch = undefined;   // simulate no-fetch: turn/river fall back to synthe
 require(path.join(APP, 'i18n.js'));      // tr()/trn(), as index.html loads it first (the engine files call them)
 require(path.join(APP, 'charts.js'));
 require(path.join(APP, 'tables.js'));
+require(path.join(APP, 'ranges.js'));   // the solved preflop charts Charts draws (tools/preflop_solve.js)
 require(path.join(APP, 'nash.js'));
 require(path.join(APP, 'poker.js'));
 require(path.join(APP, 'dealer.js'));
@@ -38,6 +39,10 @@ window.toast = () => {};
 const recorded = [];
 window.recordDrill = e => recorded.push(e);   // capture the drill log
 require(path.join(APP, 'study.js'));
+// The app's card helpers load after study.js, as index.html orders them; the drill's hand row draws its cards
+// with PT.card once they are there (2026-12 review, design-13). The pins below count those cards.
+require(path.join(APP, 'ptui.js'));
+const handCards = h => (String(h).match(/class="pt-card[ "]/g) || []).length;
 
 let fail = 0;
 const ok = (c, m) => { if (!c) { console.log('  FAIL:', m); fail++; } else console.log('  ok  :', m); };
@@ -52,8 +57,18 @@ console.log('drill — preflop (open / vs / squeeze / iso / vs-3bet)');
 ok(/data-s="live" class="minitog on"/.test(openOpts()), 'style toggle SHOWS live as active by default');
 els['drillMode'].onclick(ev(['s', 'hard']));   // switch to hard for coverage
 ok(/data-s="hard" class="minitog on"/.test(openOpts()), 'style toggle shows hard as active after switch');
-ok(els['drillMode']._html.includes('Preflop') && els['drillMode']._html.includes('Flop') && els['drillMode']._html.includes('Turn') && els['drillMode']._html.includes('River'), 'mode selector has street tabs (Preflop/Flop/Turn/River)');
-ok(!/minitog/.test(els['drillMode']._html), 'the mode row carries ONLY mode tabs — no toggles crammed in beside them');
+// Rewritten 2026-12-15 (HOME3): the drill is a window per group (Raise or fold, After the flop, Full hands, Your flagged hands;
+// HOME-2026-12-15 §5.2): After the flop's window carries the one street row, Flop | Turn | River; Raise or fold and Full hands
+// deal one street each and draw no row. It was one row of five for every spot.
+window.StudyUI.openDrill('post');
+const postRow = els['drillMode']._html;
+window.StudyUI.openDrill('full');
+const fullRow = els['drillMode']._html, fullHid = els['drillMode'].hidden;
+window.StudyUI.openDrill('pf');
+ok(['Flop', 'Turn', 'River'].every(m => postRow.includes('>' + m)) && !/data-m="(pf|hands)"/.test(postRow) && fullRow === '' && fullHid === true &&
+  els['drillMode']._html === '' && els['drillMode'].hidden === true && window.StudyUI.group() === 'pf',
+  'the street row is After the flop’s alone (Flop | Turn | River); Raise or fold and Full hands draw none');
+ok(!/minitog/.test(postRow), 'the mode row carries ONLY mode tabs — no toggles crammed in beside them');
 const seen = {};
 let seatless = 0, qmarks = 0, replays = 0, squeezeChecked = 0;
 for (let i = 0; i < 240; i++) {
@@ -279,6 +294,25 @@ console.log('river — hero line coherence (no flop/turn calls with stone air)')
   ok(looseTurn === 0, 'defender never called a turn barrel with stone air (' + looseTurn + ')');
 }
 
+// Added 2026-12-10 (ROUND WP13 (4); code-health/ui-smoke-59s): the river and turn spots above took 54 of this suite's 59 s,
+// re-classifying the same few hundred villain hands about 16,000 times a river spot (the equity loop asks the line's
+// condition again for every sample). Each spot now classifies a hand once a board (study.js catMemo); classifyFlop draws no
+// random number, so the same spots are dealt and graded, every check above runs on every family as before, and the suite
+// runs in about 13 s (60 s before, measured 2026-12-11). This holds the count: a few thousand calls a spot at most.
+console.log('river and turn spots — each villain hand classified once a spot');
+{
+  const PF = window.Postflop, real = PF.classifyFlop, per = { river: [], turn: [] };
+  let n = 0;
+  PF.classifyFlop = function () { n++; return real.apply(this, arguments); };
+  try {
+    for (let i = 0; i < 12; i++) { n = 0; window.StudyUI._test.scenarioRiver(); per.river.push(n); }
+    for (let i = 0; i < 12; i++) { n = 0; window.StudyUI._test.scenarioTurn(); per.turn.push(n); }
+  } finally { PF.classifyFlop = real; }
+  const top = k => Math.max.apply(null, per[k]);
+  ok(top('river') < 4000 && top('turn') < 3000 && per.river.every(x => x > 0),
+    'a river spot classifies at most ' + top('river') + ' times, a turn spot ' + top('turn') + ' (about 16,000 a river spot before): each villain hand once a board');
+}
+
 console.log('c-bet scenario validity — preflop seat ordering');
 const ORDER = ['UTG–LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];   // the engine's EP/MP, as the screen names them
 let badOrder = 0, checked3bet = 0;
@@ -341,6 +375,9 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   const tap = a => els['drillBtns'].onclick(ev(['a', a]));
   global.isPro = () => false;
   const chipOf = (h, m) => (new RegExp('<button data-m="' + m + '"[^>]*>[\\s\\S]*?</button>').exec(h) || [''])[0];
+  // Rewritten 2026-12-15 (HOME3): the street chips are the After the flop window's (HOME-2026-12-15 §5.2); a pin on them reads
+  // that window's row, then goes back to Raise or fold's, as a player would tap its tile and come back.
+  const postRow = () => { window.StudyUI.openDrill('post'); const h = els['drillMode']._html; window.StudyUI.openDrill('pf'); return h; };
   // 0. The first 20 answers stay simple (1.2.1, the beginner pass). Until the player has 20 graded
   // answers of their own (the drill log, samples left out), the free deal deals only the four seats
   // that aren't blinds and never chains a re-raise; every answer ends on Next hand; the Flop chip is
@@ -352,7 +389,7 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     let d0 = dealt();
     ok(!d0.seats.has('SB') && ['EP', 'MP', 'CO', 'BTN'].every(p => d0.seats.has(p)) && d0.chains === 0,
       'first 20 answers: the free deal deals the four seats that aren’t blinds (' + [...d0.seats].join(' ') + '), and chains no re-raise (' + d0.chains + '/600)');
-    const fl = chipOf(els['drillMode']._html, 'flop');
+    const fl = chipOf(postRow(), 'flop');
     ok(/>Flop<\/button>$/.test(fl) && !/mfree|1 free|lkic/.test(fl) && !/free re-raise/.test(els['drillStats']._html),
       'the Flop chip is drawn like the others (no "1 free today", and no lock: still free), and the re-raise counter is unsaid');
     let chainSaid = 0, sbSeen = 0;
@@ -370,7 +407,7 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     drills.splice(19);
     const c20 = T.cur(), a20 = [...els['drillBtns']._html.matchAll(/data-a="(\w+)"/g)].map(m => m[1]);
     tap(a20.includes('open') ? 'open' : a20[0]);
-    ok(drills.length === 20 && c20.pos !== 'SB' && /Flop<span class="mfree">/.test(els['drillMode']._html) && /0 of 10 free re-raise \(3-bet\) spots used today/.test(els['drillStats']._html),
+    ok(drills.length === 20 && c20.pos !== 'SB' && /Flop<span class="mfree">/.test(postRow()) && /0 of 10 free re-raise \(3-bet\) spots used today/.test(els['drillStats']._html),
       'the 20th answer: the Flop chip says "1 free today" again and the re-raise counter is back');
     els['drillReset'].onclick();
     d0 = dealt();
@@ -389,10 +426,12 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   // Turn, River and Full hands deal that same free hand, so while it is open they carry no lock
   // either (Sm1/Sm2, the 1.2 release walk). Changed on purpose: this check used to want their locks
   // here, over spots that answered. Once the hand is used all four lock again (the taste block below).
-  const modes = els['drillMode']._html;
-  ok(['turn', 'river', 'hands'].every(m => !/lkic|, Pro"/.test(chipOf(modes, m))) && !modes.includes('Preflop, Pro') &&
+  // Rewritten 2026-12-15 (HOME3): the chips are the After the flop window's, Flop | Turn | River; Raise or fold and Full hands
+  // draw no row (their windows deal one street each), so neither has a chip to lock. Full hands' lock is its tile's on Practice.
+  const modes = postRow();
+  ok(['turn', 'river'].every(m => chipOf(modes, m) && !/lkic|, Pro"/.test(chipOf(modes, m))) && !/data-m="(pf|hands)"/.test(modes) && els['drillMode']._html === '' &&
     modes.includes('aria-label="Flop, 1 free today"') && /data-m="flop"[^>]*>Flop<span class="mfree"><span class="mw">1 free today<\/span><span class="mn">1 free<\/span><\/span><\/button>/.test(modes),
-    'free tier, today’s free hand unused: Flop reads "1 free today" and none of Flop, Turn, River and Full hands carries a lock (each deals the free hand); Preflop has none');
+    'free tier, today’s free hand unused: the After the flop window’s Flop reads "1 free today", and none of Flop, Turn and River carries a lock (each deals the free hand); Raise or fold has no row');
   // Sm1 (the 1.2 release walk): with a flagged hand waiting, about one Flop tap in six dealt it in the
   // free hand's place, under a chip reading "1 free today". While the free hand is open an
   // after-the-flop chip deals it every time; Preflop still deals the flagged hands.
@@ -407,7 +446,16 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     els['drillMode'].onclick(ev(['m', 'pf']));
   }
   ok(els['drillOptsBtn']._html === '' && els['drillOpts'].hidden === true, 'free tier: the spot filter is hidden');
-  ok(/of 10 free re-raise \(3-bet\) spots used today/.test(els['drillStats']._html), 'free tier: the stats show, with today’s 3-bet count');
+  // Rewritten 2026-12-11 (CALM3; CALM-2026-12-11 §5.2): the stats wait for the drill's first answer (nothing drawn before
+  // it: no "0 right of 0", no Reset stats); from it, "By street" holds them, today's 3-bet count among them.
+  {
+    const T0 = window.StudyUI._test, n0 = T0.stats().att, h0 = els['drillStats']._html, hid0 = els['drillStats'].hidden;
+    T0.setCur(T0.scenarioFree()); els['drillBtns'].onclick(ev(['a', (/data-a="(\w+)"/.exec(els['drillBtns']._html) || [])[1] || 'fold']));
+    ok((n0 > 0 || (h0 === '' && hid0 === true)) && T0.stats().att === n0 + 1 && els['drillStats'].hidden === false &&
+      /of 10 free re-raise \(3-bet\) spots used today/.test(els['drillStats']._html) && /id="drillStatsRow"/.test(els['drillStats']._html),
+      'free tier: no stats before the drill’s first answer (' + n0 + ' here), and from it "By street" holds them, with today’s 3-bet count');
+    els['drillNext'].onclick();
+  }
 
   // 1. A free deal is always first-in at 100bb, from a seat the free chart covers.
   let notOpen = 0, seats = new Set(), sawChain = 0;
@@ -441,16 +489,22 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   T.setCur({ mode: 'pf', kind: 'open', pos: 'BTN', depth: 100, c1: 'As', c2: 'Ah', label: 'AA', free: true, chainRaiser: 'BB' });
   // David 11-16: the free first-in sentence drops the stack (always 100 on free) and the seat's code.
   // Changed on purpose (1.2.1, the beginner pass): it says how many players act after you.
-  ok(plain(els['drillSpot']._html) === 'Everyone folds to you · you’re on the button · only the 2 blinds act after you', 'the free open speaks plain: "' + plain(els['drillSpot']._html) + '"');
+  // Rewritten 2026-12-18 (the 18th round; the owner: "if everyone folds (action folds to you in the sb) etc. to cut more words
+  // as possible"): "Folds to you on the button · 2 act after you" (it was "Everyone folds to you · you’re on the button · only
+  // the 2 blinds act after you"); Today's hand keeps the long words (test_app)
+  ok(plain(els['drillSpot']._html) === 'Folds to you on the button · 2 act after you', 'the free open speaks plain, short: "' + plain(els['drillSpot']._html) + '"');
   T.setCur({ mode: 'pf', kind: 'open', pos: 'EP', depth: 100, c1: '7s', c2: '2h', label: '72o', free: true });
   // The first seat plays like UTG at six players and like the lojack at nine, so it is introduced by
   // what is true at either table: nobody has raised yet. Its codes are in the tap-to-define meaning.
   // "5 or more" players after it, for the same reason (UTG to the lojack).
-  ok(plain(els['drillSpot']._html) === 'Nobody has raised yet · you’re in an early seat · 5 or more players act after you' && !/first to act/.test(els['drillSpot']._html),
-    'the first seat is "an early seat", and "nobody has raised yet" rather than "first to act" (untrue for the lojack), with "5 or more players act after you"');
+  // (re-pinned 2026-12-18, the 18th round: short)
+  ok(plain(els['drillSpot']._html) === 'No raise yet, you’re in an early seat · 5 or more act after you' && !/first to act/.test(els['drillSpot']._html),
+    'the first seat is "an early seat", and "no raise yet" rather than "first to act" (untrue for the lojack), with "5 or more act after you"');
   tap('open');
-  ok(/✗ The app’s answer: Fold/.test(els['drillFb']._html) && /The chart folds this hand from here \(it raises about 17% of hands\)/.test(els['drillFb']._html),
-    'a miss says "the app’s answer", not "Engine’s take", and what the chart does from here');
+  // Rewritten 2026-12-17 (F1): the free 100bb chart is the solve's, which raises about 15% of hands under the gun (was 17%,
+  // the simpler table's line).
+  ok(/✗ Better: Fold/.test(els['drillFb']._html) && /The chart folds this hand from here \(it raises about 15% of hands\)/.test(els['drillFb']._html),
+    'a miss says "Better:", not "Engine’s take", and what the chart does from here');
   // Changed on purpose (1.2.1, the beginner pass): the free first-in answer no longer places the hand by
   // its rank (Sm6's "bottom N%" with it): the rank counts play after the flop, so J10 read as stronger than K10.
   ok(!/of starting hands|data-term="top"/.test(els['drillFb']._html), 'the why no longer places the hand by its rank ("top N%" / "bottom N%" of starting hands)');
@@ -460,16 +514,18 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   {
     const fbAt = (pos, c1, c2, label, a) => { T.setCur({ mode: 'pf', kind: 'open', pos, depth: 100, c1, c2, label, free: true }); tap(a); return plain(els['drillFb']._html); };
     const btn62 = fbAt('BTN', '6c', '2c', '62s', 'open'), co76 = fbAt('CO', '7d', '6s', '76o', 'open'), mp = fbAt('MP', '9d', '6s', '96o', 'open');
-    const sb72 = fbAt('SB', '7s', '2h', '72o', 'limp'), ep = fbAt('EP', 'Ks', '5s', 'K5s', 'open'), btnK9 = fbAt('BTN', 'Ks', '9h', 'K9o', 'open'), sbAA = fbAt('SB', 'As', 'Ah', 'AA', 'open');
-    ok(/✗ The app’s answer: Fold/.test(btn62) && btn62.includes('Only the blinds act after you, so you can play many more hands, but not this one.') &&
+    const sb72 = fbAt('SB', '7s', '2h', '72o', 'open'), ep = fbAt('EP', 'Ks', '5s', 'K5s', 'open'), btnK9 = fbAt('BTN', 'Ks', '9h', 'K9o', 'open'), sbAA = fbAt('SB', 'As', 'Ah', 'AA', 'open');
+    ok(/✗ Better: Fold/.test(btn62) && btn62.includes('Only the blinds act after you, so you can play many more hands, but not this one.') &&
       !/62s \(suited\) is in the/.test(btn62),
-      'BTN 62s raised: "✗ The app’s answer: Fold", "Only the blinds act after you, so you can play many more hands, but not this one." (and no rank since 1.2.1)');
+      'BTN 62s raised: "✗ Better: Fold", "Only the blinds act after you, so you can play many more hands, but not this one." (and no rank since 1.2.1)');
+    // Rewritten 2026-12-17 (F1): the small blind's reasons say it raises many hands (the 100bb solve never limps); its
+    // feedback at 100bb comes from a raise-or-fold spot, so the fold tapped is a plain fold.
     ok(co76.includes('Only three players act after you, so you can play more hands, but not this one.') && mp.includes('Four players still act after you, so play strong hands and a few more, but not this one.') &&
-      sb72.includes('Only the big blind is left and you already have chips in, so you play many hands, but not this one.') && ep.includes('Most of the table still acts after you, so play only strong hands.'),
+      sb72.includes('Only the big blind is left and you already have chips in, so you raise many hands, but not this one.') && ep.includes('Most of the table still acts after you, so play only strong hands.'),
       'every seat’s reason under a Fold agrees with it: the cutoff, the hijack and the small blind add "but not this one"; an early seat’s already says to play only strong hands');
     ok(btnK9.includes('Only the blinds act after you, so you can play many more hands.') && !/but not this one/.test(btnK9 + sbAA) &&
-      sbAA.includes('Only the big blind is left and you already have chips in, so you play many hands, some by just calling.'),
-      'and under a Raise (or a limp) the reason is the seat’s own, as before');
+      sbAA.includes('Only the big blind is left and you already have chips in, so you raise many hands.'),
+      'and under a Raise the reason is the seat’s own, as before');
     ok(!/is in the top (5[1-9]|[6-9]\d|100)% of starting hands, outside/.test(btn62 + co76 + mp + ep), 'no clear fold reads "in the top 51–100% of starting hands"');
   }
   ok(!/Engine’s take|ideal is|range\b/.test(els['drillFb']._html), 'no "Engine’s take", "ideal is" or bare "range" on a free spot');
@@ -487,7 +543,8 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   T.setCur({ mode: 'pf', kind: 'open', pos: 'BTN', depth: 100, c1: 'As', c2: 'Ah', label: 'AA', free: true, chainRaiser: 'BB' });
   const before3b = D.threeBetsOn(drills);
   tap('open');
-  ok(/✓ Raise/.test(els['drillFb']._html) && /The chart raises this hand from here \(about 48% of hands\)/.test(els['drillFb']._html), 'a right answer: "✓ Raise", then what the chart does (about 48% of hands from the button)');
+  // Rewritten 2026-12-17 (F1): the button raises about 41% of hands in the solve (was 48%, the simpler table's line).
+  ok(/✓ Raise/.test(els['drillFb']._html) && /The chart raises this hand from here \(about 41% of hands\)/.test(els['drillFb']._html), 'a right answer: "✓ Raise", then what the chart does (about 41% of hands from the button)');
   // P49 (1.2): the chain button read as news, not a button; it now says what tapping it does. The
   // re-raise is explained on the spot it leads to ("…re-raised (3-bet)").
   ok(/id="drillNext">Keep playing: the big blind re-raises you →</.test(els['drillFb']._html), 'the chain button reads as a button: "Keep playing: the big blind re-raises you →"');
@@ -495,7 +552,8 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   const c3 = T.cur();
   ok(c3.kind === 'vs3bet' && c3.chained && c3.free && c3.depth === 100, 'the chained spot is the same hand, facing the 3-bet at 100bb');
   // Changed on purpose (1.2.1, the beginner pass): the seats in words with no codes.
-  ok(/^You raised from the button; the big blind re-raised \(3-bet\)\. You act last after the flop \(in position\)\./.test(plain(els['drillSpot']._html)),
+  // (re-pinned 2026-12-18, the 18th round: where you sit after the flop in two words, "in position", a tap from its meaning)
+  ok(/^You raised from the button; the big blind re-raised \(3-bet\)\. You’re in position\./.test(plain(els['drillSpot']._html)),
     'its header tells the story in words, no seat codes: "' + plain(els['drillSpot']._html).slice(0, 110) + '…"');
   ok(/↪ same hand, next decision/.test(els['drillSpot']._html), 'and marks it as the same hand, next decision');
   ok(new RegExp('Free re-raise \\(3-bet\\) spot ' + (before3b + 1) + ' of today’s 10').test(plain(els['drillSpot']._html)), 'and shows its place in today’s ten (spot ' + (before3b + 1) + ' of 10)');
@@ -515,13 +573,14 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     if (slang.test(g.why) || !g.plainHead) slangy.push(r.h + ' ' + p3);
   })));
   ok(slangy.length === 0, 'the free 3-bet feedback is plain for all 169 hands, in and out of position' + (slangy.length ? ' — ' + slangy.slice(0, 4).join(', ') : ''));
-  // The open a tap earlier ranked AJo for raising first ("top 14%"); this spot ranks it by
-  // all-in strength ("top 10%"). The two figures for one hand must say which ranking they are.
+  // Rewritten 2026-12-17 (F1): at 100bb the re-raise spot grades from the solve, seat against seat (the cutoff against the
+  // button's 3-bet), so its feedback gives the chart's shares of the hands you raised from there, not a hand's rank by
+  // all-in strength (that sentence and its "top 10%" went with the simpler table).
   {
-    const w = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'oop', depth: 100, label: 'AJo', free: true, chained: true }, 'fold').why;
-    // 10.0% since STUDY-1: AJo (9.95%) sits within a point of the 10% call line, so the free sentence
-    // takes the Pro view's decimal and says which side of the line it fell.
-    ok(/Ranked by all-in strength, AJo \(offsuit\) is in the .*top 10(?:\.0)?%.* of hands\b/.test(w), 'the free 3-bet feedback says its "top 10%" is by all-in strength (the open said top 14% for raising first)');
+    const g = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'oop', depth: 100, label: 'AJo', free: true, chained: true }, 'fold');
+    ok(!g.right && g.idealAct === 'call' && g.plainHead === 'The chart calls the 3-bet with this hand.' &&
+      /^Of the hands you raise from here, the chart raises again with about 13% against this re-raise, calls with about 46% and folds the rest\.$/.test(g.why) && !/Ranked by all-in strength/.test(g.why),
+      'the free 3-bet feedback gives the solve’s shares of the hands you raised (' + g.why + ')');
   }
 
   // Fill today to 10: the next chain is skipped, the open still graded, no dead button.
@@ -574,21 +633,30 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   ok(D.daysAtThreeBetCap(drills) === 1, 'and the days the cap was hit are countable for §3 (' + D.daysAtThreeBetCap(drills) + ')');
 
   // 4. The small blind: the densest free spot, rewritten plainly (Appendix A fix 5).
+  // Rewritten 2026-12-17 (F1): at 100 and 50bb the small blind grades from the solve, which never limps first in, so the
+  // spot is raise or fold there, with no limp button and no ante. The raise / limp / fold band and its words stay at 20 and
+  // 30bb (the simpler charts), checked on a free-worded 30bb spot.
   T.setCur({ mode: 'pf', kind: 'open', pos: 'SB', depth: 100, c1: '9s', c2: '8s', label: '98s', free: true });
-  ok(els['drillQ'].textContent === 'Raise, limp (just call the big blind), or fold?', 'the SB question says what a limp is');
+  ok(els['drillQ'].textContent === 'Raise or fold?' && !/data-a="limp"/.test(els['drillBtns']._html) && !/ante/.test(els['drillSpot']._html),
+    'at 100bb the SB question is raise or fold, with no limp button and no ante');
+  tap('fold');
+  ok(/✗ Better: Raise/.test(els['drillFb']._html) && !/limp|ante/i.test(els['drillFb']._html), 'and its feedback names no limp and no ante (98s is a raise)');
+  T.setCur({ mode: 'pf', kind: 'open', pos: 'SB', depth: 30, c1: '9s', c2: '8s', label: '98s', free: true });
+  ok(els['drillQ'].textContent === 'Raise, limp (just call the big blind), or fold?', 'at 30bb the SB question says what a limp is');
   tap('fold');
   const sbFb = els['drillFb']._html;
   ok(!/VPIP|OOP|complete|value \+ bluffs|raise-or-fold/.test(sbFb), 'its feedback drops VPIP, OOP, "complete" and "value + bluffs"');
   ok(/big-blind ante/.test(sbFb) && /out of position/.test(sbFb) && /\d+% of hands/.test(sbFb), 'and keeps every claim, in words, with its numbers');
   // The bands as the chart draws them: every pair raises (22 included), the limps include
-  // offsuit hands (97o), and a few suited hands fold (72s). So the text may not call the limps
-  // "small-pair hands" or the folds "offsuit junk", free or Pro, at any depth the drill deals.
-  ok(window.Poker.sbEval(100, '22').action === 'raise' && window.Poker.sbEval(100, '97o').action === 'limp' && window.Poker.sbEval(100, '72s').action === 'fold',
-    'the 100bb small-blind chart raises 22, limps 97o and folds 72s (the bands the text describes)');
+  // offsuit hands (K3o), and a few suited hands fold (72s). So the text may not call the limps
+  // "small-pair hands" or the folds "offsuit junk", free or Pro, at any depth that has the band.
+  ok(window.Poker.sbEval(30, '22').action === 'raise' && window.Poker.sbEval(30, 'K3o').action === 'limp' && window.Poker.sbEval(30, '72s').action === 'fold',
+    'the 30bb small-blind chart raises 22, limps K3o and folds 72s (the bands the text describes)');
+  ok([50, 100].every(d => window.POKER_DATA.ranking.every(r => window.Poker.sbEval(d, r.h).action !== 'limp')), 'and at 50 and 100bb no hand limps (the solve)');
   {
     let sbBad = [];
     const RK = 'AKQJT98765432';
-    [true, false].forEach(fr => [20, 30, 50, 100].forEach(d => {
+    [true, false].forEach(fr => [20, 30].forEach(d => {
       for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
         const h = i === j ? RK[i] + RK[j] : i < j ? RK[i] + RK[j] + 's' : RK[j] + RK[i] + 'o';
         const w = T.gradePF({ mode: 'pf', kind: 'open', pos: 'SB', depth: d, label: h, free: fr }, 'fold').why;
@@ -597,7 +665,7 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
         else if (!/every pair/.test(w)) sbBad.push('no "every pair" ' + d + ' ' + h);
       }
     }));
-    ok(sbBad.length === 0, 'the small-blind feedback never calls the limps small pairs or a fold offsuit junk, free and Pro, 20–100bb' + (sbBad.length ? ' — ' + sbBad.slice(0, 4).join(', ') : ''));
+    ok(sbBad.length === 0, 'the small-blind feedback never calls the limps small pairs or a fold offsuit junk, free and Pro, 20–30bb' + (sbBad.length ? ' — ' + sbBad.slice(0, 4).join(', ') : ''));
   }
 
   // 5. The free taste (David 11-16, was "every postflop spot is a preview"): the day's first spot
@@ -621,10 +689,11 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     const row = drills[drills.length - 1] || {};
     ok(opened === null && att() === aFlop + 1 && /fbhead (good|bad|mix)/.test(els['drillFb']._html) && row.taste === 1 && !row.sample,
       'it answers for real: graded into the stats, its row in the drill log marked taste');
-    ok(/mix: /.test(els['drillFb']._html) && /calibrated model/.test(els['drillFb']._html) && !/The app’s answer/.test(els['drillFb']._html),
+    ok(/mix: /.test(els['drillFb']._html) && /calibrated model/.test(els['drillFb']._html) && !/Better: /.test(els['drillFb']._html),
       'with Pro’s full answer and reason (the frequencies, the model’s why), not the free tier’s plain verdict');
-    ok(FT() === false && ['Flop', 'Turn', 'River', 'Full hands'].every(m => els['drillMode']._html.includes('aria-label="' + m + ', Pro"')) && !/1 free/.test(els['drillMode']._html),
-      'used: freeTaste() says so, and Flop, Turn, River and Full hands all have their lock back');
+    // Rewritten 2026-12-15 (HOME3): the After the flop window's three chips (Full hands has no chip: its window deals one street).
+    ok(FT() === false && window.StudyUI.group() === 'post' && ['Flop', 'Turn', 'River'].every(m => els['drillMode']._html.includes('aria-label="' + m + ', Pro"')) && !/1 free/.test(els['drillMode']._html),
+      'used: freeTaste() says so, and the After the flop window’s Flop, Turn and River all have their lock back');
     els['drillNext'].onclick();
     ok(!T.cur().taste && /Today’s free hand is used\. Pro has every hand\. <button class="linkish" data-pro="1">See Pro<\/button>/.test(els['drillSpot']._html),
       'the second spot that day is a preview, and says why');
@@ -658,11 +727,18 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
     els['drillBtns'].onclick(ev(['a', fa2 ? fa2[1] : 'check']));
     ok(fh2.di === 1 && fh2.taste === true && att() === aH + 1 && opened === null && drills.filter(e => e.taste && e.m === 'hands').length === 2,
       'and its next decision answers as well: one hand, every decision graded and marked');
-    // Once the hand is used, a Full hands spot is a preview again, and coming back to Study resets it.
+    // Once the hand is used, a Full hands spot is a preview again.
+    // Rewritten 2026-12-15 (HOME3): coming back to the Full hands window keeps its street, the preview with its lock (its tile
+    // on Practice says "1 free hand a day" with the lock); it went back to Preflop when one row held every street.
+    // Rewritten 2026-12-15 (HOME3, after review): the window is opened again by its own tile (the tab bar no longer brings a free
+    // player back to a window of locked previews: StudyUI.answers says so, and the shell's keptOpen opens Practice's tiles
+    // instead, test_app's HOME3 section), and opened so, it keeps its street.
     els['drillMode'].onclick(ev(['m', 'hands']));
     ok(!T.cur().taste, 'free taste used: the next Full hand is a preview');
+    const fhPreview = T.cur();
     window.StudyUI.enter();
-    ok(T.cur() && T.cur().mode === 'pf', 'and coming back to Study puts a preview back on Preflop, as before');
+    ok(T.cur() === fhPreview && T.cur().mode === 'hands' && window.StudyUI.group() === 'full' && window.StudyUI.answers() === false,
+      'and the Full hands window opened again by its tile keeps that preview, its street; it holds no hand that answers (answers(): false), so the tab bar does not bring it back');
     T.setRealHands(null);
     // Pro is unaffected: no label, no "1 free today", nothing marked.
     global.isPro = () => true;
@@ -728,68 +804,121 @@ console.log('drill tiers — what the free tier answers (LAUNCH_PLAN §2)');
   if (hadShowTab) global.showTab = hadShowTab; else delete global.showTab;
 }
 
-console.log('pocket card — first in');
-ok((els['cardGrid']._html.match(/g13/g) || []).length === 169, 'grid 169 cells');
-ok(els['cardGrid']._html.includes('g13 in'), 'open grid has in-range cells');
-ok(els['cardMeta']._html.includes('%'), 'meta shows %');
+// Rewritten 2026-12-17 (the 12-17 round, R3): Charts are computed. 50 and 100bb draw the solve's mixed frequencies
+// (www/ranges.js, tools/preflop_solve.js): each cell split by its raise, call and fold shares (--r, --rc), a bar over the
+// grid with each action's share, a tapped hand's numbers and a plain line. 10 to 30bb keep the simpler charts, whole cells.
+// The pickers are your seat and the raiser's or the 3-bettor's (they were in field / SB / BB and in or out of position).
+// The old pins on the meta paragraphs ("open-raise", "every pair raises") went with the paragraphs.
+const cells = () => [...els['cardGrid']._html.matchAll(/<div class="g13 ?([\w ]*)" role="img" aria-label="(\w+), ([^"]*)"/g)].map(m => ({ cls: m[1], h: m[2], say: m[3] }));
+const barShare = k => { const m = new RegExp('<i class="k \\w+[^"]*"></i>' + k + ' <b>(\\d+)%</b>').exec(els['cardGrid']._html); return m ? +m[1] : null; };
+console.log('charts — first in');
+ok(cells().length === 169 && /<div class="grid13 mix">/.test(els['cardGrid']._html), 'grid 169 cells, split by frequency (grid13 mix)');
+ok(cells().some(c => /\bin\b/.test(c.cls)), 'open grid has raising cells');
+ok(els['cardMeta']._html.length > 0 && /class="pfsum"/.test(els['cardGrid']._html) && barShare('Raise') != null && barShare('Fold') != null,
+  'the bar over the grid gives raise and fold shares of all hands');
+els['cardSel'].onclick(ev(['d', '100'])); els['cardSel'].onclick(ev(['p', 'BTN']));
+{
+  const R = window.PreflopRanges, ch = R.get(100, 'open', 'BTN'), RK = 'AKQJT98765432';
+  let w = 0; for (let i = 0; i < 169; i++) { const r = Math.floor(i / 13), c = i % 13, l = r === c ? RK[r] + RK[r] : r < c ? RK[r] + RK[c] + 's' : RK[c] + RK[r] + 'o'; w += (l.length === 2 ? 6 : l[2] === 's' ? 4 : 12) * ch.raise[i]; }
+  ok(barShare('Raise') === Math.round(w / 1326 * 100), 'at 100bb the bar is the solve’s own width from the button (' + barShare('Raise') + '%)');
+  ok(cells().every(c => /^raise( \d+%, fold \d+%)?$|^fold( \d+%, raise \d+%)?$/.test(c.say)), 'each cell says its actions to VoiceOver ("raise", "raise 72%, fold 28%")');
+}
 
-console.log('pocket card — facing a raise (3-color)');
-els['cardSel'].onclick(ev(['x', 'vs']));      // switch situation
-const g = els['cardGrid']._html;
-ok(g.includes('g13 tb'), '3-bet (orange) cells present');
-ok(g.includes('g13 cl'), 'call (green) cells present');
-ok(els['cardMeta']._html.toLowerCase().includes('open-raise'), 'meta explains the spot');
-// wider vs button than vs UTG
-els['cardSel'].onclick(ev(['o', 'EP'])); const epCells = (els['cardGrid']._html.match(/g13 (tb|cl)/g) || []).length;
-els['cardSel'].onclick(ev(['o', 'BTN'])); const btnCells = (els['cardGrid']._html.match(/g13 (tb|cl)/g) || []).length;
-ok(btnCells > epCells, 'continue wider vs BTN (' + btnCells + ') than EP (' + epCells + ')');
+console.log('charts — facing a raise');
+els['cardSel'].onclick(ev(['d', '100'])); els['cardSel'].onclick(ev(['x', 'vs']));      // switch situation
+els['cardSel'].onclick(ev(['u', 'BB']));
+const vs = cells();
+ok(vs.some(c => /3-bet/.test(c.say)) && vs.some(c => /call/.test(c.say)), 'the big blind’s cells 3-bet and call');
+ok(barShare('3-bet') > 0 && barShare('Call') > 0 && barShare('Fold') > 0, 'and the bar gives 3-bet, call and fold shares');
+ok(/raises first/.test(els['cardMeta']._html), 'the line under the grid says who raised first');
+// wider vs BTN than vs UTG
+els['cardSel'].onclick(ev(['o', 'EP'])); const epCont = barShare('3-bet') + barShare('Call');
+els['cardSel'].onclick(ev(['o', 'BTN'])); const btnCont = barShare('3-bet') + barShare('Call');
+ok(btnCont > epCont, 'the big blind continues wider vs the button (' + btnCont + '%) than vs an early seat (' + epCont + '%)');
+ok(/data-u="BB" class="on"/.test(els['cardSel']._html) && /data-o="BTN" class="on"/.test(els['cardSel']._html) && !/data-o="BB"/.test(els['cardSel']._html),
+  'the pickers: your seat and the raiser’s, only seats before yours');
+els['cardSel'].onclick(ev(['u', 'CO']));
+ok(!/data-o="BTN"/.test(els['cardSel']._html) && /data-o="MP" class="on"/.test(els['cardSel']._html), 'in the cutoff the raiser is an earlier seat (the hijack, picked for you)');
 
-console.log('pocket card — vs 3-bet view');
+console.log('charts — facing a 3-bet');
 els['cardSel'].onclick(ev(['x', 'vs3']));
-ok(els['cardMeta']._html.includes('3-bet'), 'vs-3-bet meta explains the spot');
-// 20bb (the default) is jam-or-fold after a 3-bet — the reference text says so and the chart must agree.
-ok(els['cardGrid']._html.includes('g13 tb') && !els['cardGrid']._html.includes('g13 cl'), 'at 20bb the vs-3-bet grid is jam-or-fold: no flat cells');
-els['cardSel'].onclick(ev(['d', '30']));
-ok(els['cardGrid']._html.includes('g13 tb') && els['cardGrid']._html.includes('g13 cl'), 'at 30bb the vs-3-bet grid has 4-bet + call cells');
+ok(/3-bet/.test(els['cardMeta']._html), 'the line under the grid says you raised and were 3-bet');
+// 20bb (the first depth) is a simpler chart, jam-or-fold after a 3-bet: no call cells.
 els['cardSel'].onclick(ev(['d', '20']));
-els['cardSel'].onclick(ev(['i', 'oop']));
-ok(els['cardMeta']._html.includes('out of position'), 'IP/OOP selector works');
-const ipCells = (els['cardGrid']._html.match(/g13 (tb|cl)/g) || []).length;
-els['cardSel'].onclick(ev(['i', 'ip']));
-const ipCells2 = (els['cardGrid']._html.match(/g13 (tb|cl)/g) || []).length;
-ok(ipCells2 >= ipCells, 'IP continues at least as wide as OOP (' + ipCells2 + ' vs ' + ipCells + ')');
-els['cardSel'].onclick(ev(['x', 'vs']));   // restore for later assertions
+ok(cells().some(c => /4-bet all-in/.test(c.say)) && !cells().some(c => /\bcall\b/.test(c.say)), 'at 20bb the vs-3-bet grid is all-in-or-fold: no call cells');
+els['cardSel'].onclick(ev(['d', '30']));
+ok(cells().some(c => /4-bet/.test(c.say)) && cells().some(c => /\bcall\b/.test(c.say)), 'at 30bb the vs-3-bet grid has 4-bet and call cells');
+els['cardSel'].onclick(ev(['d', '20'])); els['cardSel'].onclick(ev(['p', 'CO']));
+els['cardSel'].onclick(ev(['t', 'BTN'])); const oopCells = cells().filter(c => c.say !== 'fold').length;
+els['cardSel'].onclick(ev(['t', 'BB'])); const ipCells = cells().filter(c => c.say !== 'fold').length;
+ok(ipCells >= oopCells, 'in position (a blind re-raised) continues at least as wide as out of position (' + ipCells + ' vs ' + oopCells + ')');
+els['cardSel'].onclick(ev(['d', '100'])); els['cardSel'].onclick(ev(['t', 'BTN']));
+ok(cells().some(c => /\bnr\b/.test(c.cls)) && /Empty cells: hands you never raise first, so not in your range\./.test(els['cardGrid']._html) && /of the hands you raised/.test(els['cardGrid']._html),
+  'at 100bb the hands never raised first are empty cells, the key says so, and the bar counts the hands you raised');
+{
+  const mixed = cells().find(c => /\d+%.*\d+%/.test(c.say));
+  ok(!!mixed, 'the solve mixes some hands facing a 3-bet (' + (mixed && mixed.h + ': ' + mixed.say) + ')');
+  if (mixed) {
+    els['cardGrid'].onclick(ev(['h', mixed.h]));
+    const rd = els['cardGrid']._html;
+    ok(/<p class="cellread" aria-live="polite">/.test(rd) && new RegExp('\\d+%').test((/<p class="cellread"[\s\S]*?<\/p>/.exec(rd) || [''])[0]) && /<p class="cellplain">[^<]+\.<\/p>/.test(rd),
+      'a tapped mixed hand reads its numbers and a plain line ("' + ((/<p class="cellplain">([^<]+)</.exec(rd) || [])[1]) + '")');
+  }
+}
+
+console.log('charts — how these are made');
+{
+  const ref = els['cardRef']._html;
+  ok(/own <span[^>]*>solver<\/span>|own solver/.test(ref) && /differ in places/.test(ref) && /data-how="1"/.test(ref) && !/<ul/.test(ref),
+    'under the chart: one honest line (our own solver, a full solver differs) and How these are made, shut');
+  els['cardRef'].onclick(ev(['how', '1']));
+  const open = els['cardRef']._html;
+  ok(/no rake/.test(open) && /2\.5 big blinds/.test(open) && /regret minimisation/.test(open) && /thousandths of a big blind/.test(open) && /aria-expanded="true"/.test(open),
+    'opened: the game, the sizes, the method and how close it got');
+  els['cardRef'].onclick(ev(['how', '1']));
+  ok(!/<ul/.test(els['cardRef']._html), 'and shut again');
+  els['cardSel'].onclick(ev(['x', 'open'])); els['cardSel'].onclick(ev(['d', '20']));
+  ok(/A simpler chart/.test(els['cardRef']._html) && !/data-how/.test(els['cardRef']._html) && !/ mx/.test(els['cardGrid']._html), 'at 20bb: a simpler chart, said so, every cell whole');
+  els['cardSel'].onclick(ev(['x', 'vs']));
+}
 
 console.log('pocket card — the free/Pro line');
 global.isPro = () => false;               // the app shell's gate, free tier
 global.StudyUI.refreshTier();
 // A chart already picked (20bb, facing a raise) is Pro: the pitch shows, never a dead control.
-ok(els['cardGrid']._html.includes('comes with Pro') && !els['cardGrid']._html.includes('g13'), 'free tier: a Pro chart shows the pitch instead of the grid');
+ok(els['cardGrid']._html.includes('comes with Pro') && !els['cardGrid']._html.includes('g13') && !/pfsum/.test(els['cardGrid']._html), 'free tier: a Pro chart shows the pitch instead of the grid and its bar');
 ok(els['cardGrid']._html.includes('cardLockGo'), 'and the pitch has its one button');
 ok(els['cardSel']._html.includes('20bb, Pro') && !els['cardSel']._html.includes('100bb, Pro'), 'locked depths are marked Pro; 100bb is not');
-ok(els['cardSel']._html.includes('Facing a raise, Pro') && !els['cardSel']._html.includes('First in, Pro'), 'locked situations are marked Pro; first in is not');
+ok(els['cardSel']._html.includes('Facing a raise, Pro') && els['cardSel']._html.includes('Facing a re\u2011raise, Pro') && !els['cardSel']._html.includes('First in, Pro'), 'locked situations are marked Pro, the third in words; first in is not');
 els['cardSel'].onclick(ev(['x', 'open'])); els['cardSel'].onclick(ev(['d', '100']));
-ok((els['cardGrid']._html.match(/g13/g) || []).length === 169, 'free tier: the 100bb first-in chart renders');
+ok((els['cardGrid']._html.match(/class="g13/g) || []).length === 169, 'free tier: the 100bb first-in chart renders');
 els['cardSel'].onclick(ev(['p', 'SB']));
-ok((els['cardGrid']._html.match(/g13/g) || []).length === 169, 'for every seat');
-ok(!/small-pair|offsuit junk/.test(els['cardMeta']._html) && /every pair/.test(els['cardMeta']._html), 'free small-blind chart: the note says every pair raises, never "small-pair" limps or "offsuit junk"');
-ok(/<div class="grid13 sbl">/.test(els['cardGrid']._html) && /<div class="lg sbl">/.test(els['cardGrid']._html), 'the small-blind chart marks its limp cells beyond colour (teal raise vs green limp is ~1.05:1)');
+ok((els['cardGrid']._html.match(/class="g13/g) || []).length === 169, 'for every seat');
+ok(/only the big blind is left/.test(els['cardMeta']._html) && !/limp/.test(els['cardGrid']._html + els['cardMeta']._html) && !/sbl/.test(els['cardGrid']._html),
+  'free small-blind chart: the solve raises or folds (no limp in this model), and says only the big blind is left');
+els['cardSel'].onclick(ev(['d', '50']));
+ok(els['cardGrid']._html.includes('comes with Pro'), 'free tier: 50bb, solved too, is Pro');
 els['cardSel'].onclick(ev(['d', '10']));
 ok(els['cardGrid']._html.includes('comes with Pro'), 'free tier: push/fold depths are Pro');
 els['cardSel'].onclick(ev(['d', '100'])); els['cardSel'].onclick(ev(['x', 'vs']));
-ok(els['cardGrid']._html.includes('comes with Pro'), 'free tier: facing a raise is Pro even at 100bb');
+ok(els['cardGrid']._html.includes('comes with Pro') && !/aria-label="\w+, (3-bet|call|raise)/.test(els['cardGrid']._html + els['cardMeta']._html), 'free tier: facing a raise is Pro even at 100bb, and none of its numbers is drawn');
 delete global.isPro; global.StudyUI.refreshTier();
-ok(els['cardGrid']._html.includes('g13 tb'), 'Pro (or no shell): every chart opens again');
+ok(cells().some(c => /3-bet/.test(c.say)), 'Pro (or no shell): every chart opens again');
 els['cardSel'].onclick(ev(['x', 'open'])); els['cardSel'].onclick(ev(['p', 'SB']));
-['20', '30', '50', '100'].forEach(d => { els['cardSel'].onclick(ev(['d', d]));
-  ok(!/small-pair|offsuit junk/.test(els['cardMeta']._html) && /every pair/.test(els['cardMeta']._html), 'Pro small-blind chart at ' + d + 'bb: every pair raises, no "small-pair" limps or "offsuit junk"'); });
+els['cardSel'].onclick(ev(['d', '20']));
+ok(/<div class="grid13 mix sbl">/.test(els['cardGrid']._html) && /class="k c ring"/.test(els['cardGrid']._html) && cells().some(c => c.say === 'limp'),
+  'Pro small-blind chart at 20bb (a simpler chart, big-blind ante): limps, marked beyond colour (a ring on the cells and the key)');
+els['cardSel'].onclick(ev(['d', '100']));
+ok(!/sbl/.test(els['cardGrid']._html) && !cells().some(c => /limp/.test(c.say)), 'and at 100bb the solve has no limp');
 els['cardSel'].onclick(ev(['x', 'vs']));
 els['cardSel'].onclick(ev(['p', 'BTN'])); els['cardSel'].onclick(ev(['d', '20']));   // restore for later assertions
 
 console.log('reference blocks');
 // Cards and Library split by use, so each block is asserted against the view that now owns
 // it. Everything still exists — nothing was dropped in the move.
-const ref = els['cardRef']._html;
+// Rewritten 2026-12-17 (R3): the reference tables left Charts for the cheat sheet and the lessons; refHtml() still builds
+// them (the cheat sheet's to take), so they are read from it.
+const ref = window.StudyUI._test.refHtml();
 const refLib = window.StudyUI._test.refHtml('library');
 ['Pot odds', 'the biggest bet you can call', 'who’s ahead, by how much', 'Facing a re-raise (3-bet)', '4-bet', 'Big blind vs an all-in'].forEach(s =>
   ok(ref.includes(s), 'Cards has "' + s + '"'));
@@ -888,7 +1017,7 @@ console.log('real spots — turn/river served from the pool');
         els['drillBtns'].onclick(ev(['a', acts[0] || 'check']));
         const fb = els['drillFb']._html;
         if (/What actually happened/.test(fb)) reveals++;
-        if (/matched the engine|Engine’s take|engine leans/.test(fb)) heads++;
+        if (/Same as the engine|Engine’s take|engine leans/.test(fb)) heads++;   // R2: "✓ Same as the engine" (was "You matched the engine —")
         els['drillNext'].onclick();
       }
     }
@@ -912,7 +1041,8 @@ console.log('full hands — end-to-end decision-by-decision play-through');
     ok(hands.every(h => h.decisions.every(d => (d.decision === 'fcr' ? ['fold', 'call', 'raise'] : ['check', 'bet']).includes(d.engine.ideal))), 'every decision ideal is a legal option for that node');
     window.StudyUI._test.setRealHands(hands);
     els['drillMode'].onclick(ev(['m', 'hands']));
-    ok(/Full hands/.test(els['drillMode']._html), 'mode selector shows the Full hands tab');
+    // Rewritten 2026-12-15 (HOME3): Full hands is a window of its own (its tile on Practice), named in the top bar, no chips.
+    ok(window.StudyUI.group() === 'full' && els['drillMode']._html === '' && els['drillTitle'].textContent === 'Full hands', 'Full hands is its own window, named "Full hands", with no street row');
     ok(!/Pot odds/.test(els['drillMode']._html), 'Pot odds tab retired');
     let playthrough = 0, advanced = 0, finished = 0, actualShown = 0, headShown = 0, decN = 0;
     let multiHand = 0, diReset = 0, cardShrink = 0;
@@ -927,14 +1057,14 @@ console.log('full hands — end-to-end decision-by-decision play-through');
           if (di < lastDi) diReset++;          // counter must climb within a hand
           lastDi = di;
         }
-        const cards = (els['drillHand']._html.match(/class="pc"/g) || []).length;   // hole + board; must not shrink within a hand
+        const cards = handCards(els['drillHand']._html);   // hole + board (PT.card); must not shrink within a hand
         if (lastCards && cards < lastCards) cardShrink++;
         lastCards = cards;
         const acts = [...els['drillBtns']._html.matchAll(/data-a="(\w+)"/g)].map(m => m[1]);
         els['drillBtns'].onclick(ev(['a', acts[0] || 'check']));
         const fb = els['drillFb']._html;
         if (/<b>Actual line:<\/b> hero/.test(fb)) actualShown++;
-        if (/matched the engine|Engine’s take|engine leans/.test(fb)) headShown++;
+        if (/Same as the engine|Engine’s take|engine leans/.test(fb)) headShown++;
         decN++; decisionsThisHand++;
         const last = /How it played out/.test(fb);
         els['drillNext'].onclick();
@@ -954,6 +1084,11 @@ console.log('full hands — end-to-end decision-by-decision play-through');
     const st2 = JSON.parse(localStorage.getItem('pokerlog.train'));
     ok(st2.byMode.hands && st2.byMode.hands.a >= decN, 'hands-mode stats tracked (' + (st2.byMode.hands ? st2.byMode.hands.a : 0) + ' attempts)');
     ok(recorded.some(e => e.m === 'hands' && e.hid != null && e.di != null), 'hands answers logged with hand id + decision index');
+    // 2026-12 (w2): with the animated table loaded, a Full hand plays on it (tools/test_fullhands.js). This
+    // file runs alone, with no TableUI, and then the drill never reaches for the table's two boxes: the
+    // shim makes an element the first time its id is asked for, and neither was.
+    ok(typeof window.TableUI === 'undefined' && !('drillTable' in els) && !('drillTableCtl' in els),
+      'no TableUI here: 80 full hands were dealt, answered and walked and #drillTable was never touched');
   }
 }
 
@@ -1164,7 +1299,9 @@ console.log('cards hold lookups, library holds reading');
     'Playing AK', 'Suited aces', 'Tournament pressure'].join(' | '), 'the Library holds the six concepts in order: ' + order.join(' | '));
   ok(lib.split('</summary>').slice(1).every(b => /^\s*(<div[^>]*>\s*)?<p><b>[^<]{30,}<\/b><\/p>/.test(b)), 'each concept opens with its rule as one bold line');
   const studySrc = require('fs').readFileSync(path.join(APP, 'study.js'), 'utf8');
-  ok(!/AK — the playbook/.test(studySrc) && /see “Playing AK” in Guides/.test(studySrc), 'the vs3 card points at “Playing AK”, the concept’s new name');
+  // Rewritten 2026-12-17 (R3): the vs3 chart's paragraph (and its pointer to “Playing AK”) left Charts with the others;
+  // the old name stays gone.
+  ok(!/AK — the playbook/.test(studySrc) && /proBlock\(tr\('Playing AK'\)/.test(studySrc), 'the concept is “Playing AK”, and the old name “AK — the playbook” is gone');
   ok(lib.length > 500 && cards.length > 500, 'both views still have real content');
 }
 
@@ -1309,8 +1446,8 @@ console.log('real-hand drills — a move the feedback text endorses is never gra
     // Graded through realScore, as the screen does: close (≈), not ✗.
     const one = spots.find(e => /raising as a semi-bluff also works/i.test(e.engine.why) && e.engine.ideal === 'call');
     const sc = T.realScore(one, 'raise', 'flop');
-    ok(sc.close && sc.r === 'mix' && /≈ Close — the engine leans <b>call<\/b>, your raise is fine/.test(sc.head),
-      'a semi-bluff raise the text approves reads "≈ Close — the engine leans call, your raise is fine"');
+    ok(sc.close && sc.r === 'mix' && /≈ Close\. The engine leans <b>call<\/b>; your raise is fine too\./.test(sc.head),
+      'a semi-bluff raise the text approves reads "≈ Close. The engine leans call; your raise is fine too." (R2: the dash went)');
     ok(JSON.stringify(T.realAlts({ ideal: 'call', why: 'Equity ≈ 45% · price 30% — clear continue.' })) === '[]' &&
       JSON.stringify(T.realAlts({ ideal: 'bet', why: '— bet for value; worse pairs and draws pay you off. (Trapping a dry board occasionally is fine.)' })) === '["check"]' &&
       JSON.stringify(T.realAlts({ ideal: 'check', why: 'Raising as a semi-bluff also works with this much equity.' })) === '[]',
@@ -1337,7 +1474,7 @@ console.log('"semi-bluff" is said of a draw; a made hand on a wet board raises f
   ok(/57% · price 27% — clear continue\.$/.test(f5.engine.why) && T.realAlts(f5.engine).length === 0 && T.realScore(f5, 'raise', 'turn').r === 'wrong',
     '33/27 turn, 5♣5♠ on 7♠J♠9♠K♠: "clear continue." with no raise, and a raise grades ✗, as chapter 6 says (' + f5.engine.why.slice(-40) + ')');
   const pr = spots.find(e => /a raise for protection also works/i.test(e.engine.why) && e.engine.ideal === 'call' && !T.realAllIn(e));
-  ok(/≈ Close — the engine leans <b>call<\/b>, your raise is fine/.test(T.realScore(pr, 'raise', pr.street).head), 'a raise the protection line approves grades ≈ close');
+  ok(/≈ Close\. The engine leans <b>call<\/b>; your raise is fine too\./.test(T.realScore(pr, 'raise', pr.street).head), 'a raise the protection line approves grades ≈ close');
   // The engine, clear of the price on a wet board: a draw semi-bluffs, a made hand protects, a
   // flush below the nuts (or a straight on a four-flush board) just calls; dry boards just call.
   const cc = c => PF.flopDecide('oopBet', Object.assign({ street: 'turn', eq: 0.5, price: 0.25, edge: 'some', pos: 'oop', wet: true }, c));
@@ -1369,7 +1506,7 @@ console.log('real hands — facing an all-in there is nothing to raise (review S
     ok(raiseIdeal.length === 42 && raiseIdeal.every(e => T.realIdeal(e) === 'call') && ai.every(e => T.realIdeal(e) !== 'raise'),
       'the engine’s raise there is graded as a call (' + raiseIdeal.length + ' of them), and no all-in spot asks for a raise');
     const one = raiseIdeal[0], sc = T.realScore(one, 'call', 'flop');
-    ok(sc.match && /You matched the engine — <b>call<\/b>/.test(sc.head) && /No raise is possible here/.test(sc.allinNote), 'answering Call matches, with a line saying why the raise is a call');
+    ok(sc.match && /Same as the engine: <b>call<\/b>/.test(sc.head) && /No raise is possible here/.test(sc.allinNote), 'answering Call matches, with a line saying why the raise is a call');
     const dec = decs.find(x => T.realAllIn(x.e));
     const sp = T.handAt(dec.h, dec.i);
     ok(sp.options.map(o => o.act).join() === 'fold,call', 'a full-hand decision facing an all-in offers Fold and Call only');
@@ -1591,7 +1728,7 @@ console.log('your own hand — the cut follows the readback’s model, never a g
   T.renderMine(mine('BTN', 'jam c / (7s7d2hKh5c)'));
   ok(!/class="board"/.test(els['drillHand']._html) && !/7s7d|Run-out/.test(els['drillQ']._html), 'the run-out stays hidden: no board, no run-out row');
   T.revealMine('raise');
-  ok(/class="board"/.test(els['drillHand']._html) && (els['drillHand']._html.match(/class="suit-/g) || []).length === 7, 'and deals out with the answer');
+  ok(/class="board"/.test(els['drillHand']._html) && handCards(els['drillHand']._html) === 7, 'and deals out with the answer');
   c = cutOf('BB', 'bb x co r6 c / (Ks7d2c) x co b8 jam co c / (5h) / (9c)');
   ok(c && c.hidden === 'jam' && c.streetIx === 1 && c.bn === 3, "'… jam co c / (5h) / (9c)' cuts at your flop jam, the turn and river held back");
   // V1, L3: a street told in words is never cut mid-sentence.
@@ -1625,7 +1762,7 @@ console.log('your own hand — with no cut, the street it ended on is still held
   const T = window.StudyUI._test;
   const mine = (pos, action) => ({ mine: true, mode: 'mine', hand: { id: 'h' + Math.random(), ts: Date.now(), pos, c1: 'As', c2: 'Kd', action, flag: true, sign: '-', amount: '100' } });
   const btns = () => [...els['drillBtns']._html.matchAll(/data-mine="(\w+)"/g)].map(m => m[1]).join();
-  const cards = () => (els['drillHand']._html.match(/class="suit-/g) || []).length;
+  const cards = () => handCards(els['drillHand']._html);
   const line = 'open15 c / (Ks7d2c) x b25 c / (4h) x b60 f';
   ok(T.mineCut(T.splitStreets(line), 'CO') === null, "from the cutoff, heads-up with the opponent unnamed: no cut");
   T.renderMine(mine('CO', line));
@@ -1696,17 +1833,20 @@ console.log('the free re-raise spot’s "ranked by all-in strength" is the all-i
 {
   // It printed v.p, which in position is the after-the-flop rank for pairs and suited hands: T9s
   // read "top 9%" there while Cards' All-in strength and chapter 1 say 29%.
+  // Rewritten 2026-12-17 (F1): at 100bb a spot with both seats grades from the solve (its own sentences, test_ranges); these
+  // sentences are the simpler table's, which the free spot still reaches for a hand the solve never raises first from that
+  // seat. The spots here carry no seats, so every hand takes that path.
   const T = window.StudyUI._test, P = window.Poker, RK = 'AKQJT98765432', off = [];
   ['ip', 'oop'].forEach(p3 => { for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
     const h = i === j ? RK[i] + RK[j] : i < j ? RK[i] + RK[j] + 's' : RK[j] + RK[i] + 'o';
-    const why = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: p3, depth: 100, label: h, chained: true, free: true }, 'call').why.replace(/<[^>]+>/g, '');
+    const why = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos3: p3, depth: 100, label: h, chained: true, free: true }, 'call').why.replace(/<[^>]+>/g, '');
     // Near a line the figure carries one decimal (STUDY-1), so it is compared at the precision printed.
     const m = /Ranked by all-in strength, .*? is in the top (\d+(?:\.\d)?)% of hands\b/.exec(why);
     const dp = m && m[1].indexOf('.') >= 0 ? 1 : 0;
     if (!m || m[1] !== (P.pct(h) * 100).toFixed(dp)) off.push(p3 + ' ' + h + ' ' + (m ? m[1] : 'none') + ' vs ' + (P.pct(h) * 100).toFixed(dp));
   } });
   ok(!off.length, 'every hand, in position and out: the free feedback’s all-in rank is P.pct, as Cards prints it' + (off.length ? ' — ' + off.slice(0, 5).join(', ') : ''));
-  ok(/T9s \(suited\) is in the top 29% of hands/.test(T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'ip', depth: 100, label: 'T9s', chained: true, free: true }, 'call').why.replace(/<[^>]+>/g, '')),
+  ok(/T9s \(suited\) is in the top 29% of hands/.test(T.gradePF({ mode: 'pf', kind: 'vs3bet', pos3: 'ip', depth: 100, label: 'T9s', chained: true, free: true }, 'call').why.replace(/<[^>]+>/g, '')),
     'T9s in position reads "top 29%" (it read 9%)');
 }
 
@@ -1715,11 +1855,12 @@ console.log('the free re-raise spot’s numbers put the hand in the tier it is g
   // A2s in position read "call with up to the top 20% … A2s is in the top 19%" over a ✗ Fold: the
   // 20% is the line for a suited hand or pair ranked on how it plays after the flop, where A2s is
   // 22%. KJo, QJs and TT printed ties ("call up to the top 16% … KJo is top 16%") the verdict broke.
+  // Rewritten 2026-12-17 (F1): the simpler table's sentences, on spots with no seats (see the block before).
   const T = window.StudyUI._test, RK = 'AKQJT98765432', bad = [];
   let n = 0, flop = 0;
   ['ip', 'oop'].forEach(p3 => { for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
     const h = i === j ? RK[i] + RK[j] : i < j ? RK[i] + RK[j] + 's' : RK[j] + RK[i] + 'o';
-    const g = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: p3, depth: 100, label: h, chained: true, free: true }, 'fold');
+    const g = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos3: p3, depth: 100, label: h, chained: true, free: true }, 'fold');
     const w = g.why.replace(/<[^>]+>/g, '');
     const L = /Raise again \(4-bet\) with the top ([\d.]+)% of hands, (?:call with up to the top ([\d.]+)%, )?fold the rest\./.exec(w);
     if (!L) continue;   // an override explains itself in words, with no lines to set a number against
@@ -1738,10 +1879,10 @@ console.log('the free re-raise spot’s numbers put the hand in the tier it is g
     if (tier !== g.idealAct) bad.push(p3 + ' ' + h + ': reads ' + tier + ', graded ' + g.idealAct + ' — ' + w.slice(w.indexOf('fold the rest')));
   } });
   ok(n > 250 && !bad.length, 'every hand in and out of position: the printed lines and ranks put it in the tier it’s graded in (' + n + ' sentences, ' + flop + ' naming the after-the-flop rank)' + (bad.length ? ' — ' + bad.slice(0, 3).join(' | ') : ''));
-  const a2 = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'BTN', raiser: 'BB', pos3: 'ip', depth: 100, label: 'A2s', chained: true, free: true }, 'call');
+  const a2 = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos3: 'ip', depth: 100, label: 'A2s', chained: true, free: true }, 'call');
   ok(!a2.right && /call with up to the top 20%.*A2s \(suited\) is in the top 19% of hands\. In position, a suited hand or a pair is called on how it plays after the flop, and there A2s ranks in the top 22%, outside the top 20% the chart calls with\./.test(a2.why.replace(/<[^>]+>/g, '')),
     'A2s on the button: a call is still ✗, and the feedback says why (after the flop it ranks 22%, past the 20% called)');
-  const kj = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos: 'BTN', raiser: 'BB', pos3: 'ip', depth: 100, label: 'KJo', chained: true, free: true }, 'fold').why.replace(/<[^>]+>/g, '');
+  const kj = T.gradePF({ mode: 'pf', kind: 'vs3bet', pos3: 'ip', depth: 100, label: 'KJo', chained: true, free: true }, 'fold').why.replace(/<[^>]+>/g, '');
   ok(/call with up to the top 16\.0%.*KJo \(offsuit\) is in the top 16\.4% of hands/.test(kj), 'KJo reads 16.4% against the 16.0% call line, not "16% … 16%"');
 }
 
@@ -1798,14 +1939,17 @@ console.log('the small blind’s first-in spot says it assumes a big-blind ante 
   const T = window.StudyUI._test;
   const head = (pos, free, depth) => { T.setCur({ mode: 'pf', kind: 'open', pos, depth: depth || 100, c1: '9s', c2: '8s', label: '98s', free: free || undefined }); return els['drillSpot']._html; };
   global.isPro = () => false;
-  const sbFree = head('SB', true), coFree = head('CO', true);
+  // Rewritten 2026-12-17 (F1): at 50 and 100bb the small blind grades from the solve, which has no ante (and never limps),
+  // so those spots say no ante; the simpler charts at 20 and 30bb keep it and say so.
+  const sbFree = head('SB', true), coFree = head('CO', true), sbFree30 = head('SB', true, 30);
   delete global.isPro;
   // David 11-16: the free drill's sentence has no stack ("…you're in the small blind, with a big-blind ante").
-  ok(/folds to you · you’re <b>in the small blind<\/b>, with a big-blind ante \(one extra big blind in the pot\)$/.test(sbFree) && !/ante|big blinds/.test(coFree),
-    'free: the small blind’s spot reads "…you’re in the small blind, with a big-blind ante (one extra big blind in the pot)"; the other seats don’t');
-  ok(/ · big-blind ante/.test(head('SB', false, 50)) && !/ante/.test(head('BTN', false, 50)), 'Pro: "· big-blind ante" on the small blind’s header');
-  const g = T.gradePF({ mode: 'pf', kind: 'open', pos: 'SB', depth: 100, label: '97o', free: true }, 'limp');
-  ok(g.right && g.idealAct === 'limp', 'and the grading is unchanged (97o limps)');
+  // (re-pinned 2026-12-18, the 18th round: "Folds to you in the small blind")
+  ok(/^Folds to you <b>in the small blind<\/b>$/.test(sbFree.replace(/<span class="term"[^>]*>([^<]*)<\/span><span class="termdef"[^>]*>[^<]*<\/span>/g, '$1')) && /, with a big-blind ante \(one extra big blind in the pot\)$/.test(sbFree30) && !/ante|big blinds/.test(coFree),
+    'free: the small blind’s 30bb spot reads "…with a big-blind ante (one extra big blind in the pot)"; at 100bb (the solve, no ante) and from the other seats it does not');
+  ok(/ · big-blind ante/.test(head('SB', false, 30)) && !/ante/.test(head('SB', false, 50)) && !/ante/.test(head('BTN', false, 30)), 'Pro: "· big-blind ante" on the small blind’s 30bb header, not at 50bb');
+  const g = T.gradePF({ mode: 'pf', kind: 'open', pos: 'SB', depth: 30, label: 'K3o', free: true }, 'limp'), g100 = T.gradePF({ mode: 'pf', kind: 'open', pos: 'SB', depth: 100, label: 'K3o', free: true }, 'limp');
+  ok(g.right && g.idealAct === 'limp' && !g100.right && g100.idealAct === 'fold', 'and the grading: K3o limps at 30bb; at 100bb a limp is not this time (the solve folds it)');
 }
 
 console.log('the real hands’ "villain range" line prints clean (Mac review, stretch)');
@@ -1899,8 +2043,17 @@ console.log('StudyUI.counts: Home’s Practice row reads the stats line’s own 
   ok(c2.answered === c1.answered + 1 && c2.right === c1.right + 1 && c2.answered === l2[1] && c2.right === l2[0], 'a right answer moves both, as the stats line moves');
   tap('open');
   ok(window.StudyUI.counts().answered === c2.answered + 1 && window.StudyUI.counts().right === c2.right, 'a miss moves only the answered count');
+  // Rewritten 2026-12-11 (CALM3; CALM-2026-12-11 §5.2): the heading says the same count ("N of M right") from the first answer;
+  // Reset stats clears the counter, and the stats with it: nothing is drawn again until the next answer.
+  // Rewritten 2026-12-15 (HOME3): the heading's count is its window's, Raise or fold's own answers (counts('pf'), the number its
+  // tile on Practice reads), where every street counted together before.
+  const headCount = () => (/<span class="pt-tag">(\d+) of (\d+) right<\/span>/.exec(els['drillHead']._html) || []).slice(1).map(Number);
+  window.StudyUI.openDrill('pf');
+  const hc = headCount(), cNow = window.StudyUI.counts('pf');
+  ok(hc.length === 2 && hc[0] === cNow.right && hc[1] === cNow.answered && cNow.answered >= 3, 'the Raise or fold window’s heading says its own count ("' + hc[0] + ' of ' + hc[1] + ' right")');
   els['drillReset'].onclick();
-  ok(JSON.stringify(window.StudyUI.counts()) === '{"answered":0,"right":0}' && line().join() === '0,0', 'Reset stats clears it and the stats line together');
+  ok(JSON.stringify(window.StudyUI.counts()) === '{"answered":0,"right":0}' && line().length === 0 && els['drillStats']._html === '' && els['drillStats'].hidden === true && !/ right</.test(els['drillHead']._html),
+    'Reset stats clears it and the stats together: no stats drawn and no count by the heading until the next answer');
 }
 
 console.log('Full hands feedback: each number once, cards as cards, a close bluff said as close (the Mac’s a5dab85)');
@@ -1937,7 +2090,7 @@ console.log('Full hands feedback: each number once, cards as cards, a close bluf
   ok(/about 43% of their range folds, against the ~40% a ⅔-pot bluff needs just to break even\. A bluff’s margin is too thin to count on, so it’s close/.test(r85.why) && r85.ideal === 'check',
     'hand 85/102 (T♦8♦), 43% folding: still check, said as close');
   const sc = T.realScore(T.handAt(t85, t85.decisions.length - 1).e, 'bet', 'hands');
-  ok(sc.close && /≈ Close — the engine leans <b>check<\/b>, your bet is fine/.test(sc.head), 'and a bet there grades ≈ close, not ✗');
+  ok(sc.close && /≈ Close\. The engine leans <b>check<\/b>; your bet is fine too\./.test(sc.head), 'and a bet there grades ≈ close, not ✗');
   const PF = window.Postflop, mk = f => PF.flopDecide('ipCheck', { street: 'river', eq: 0.05, price: null, eqCall: 0, foldEq: f });
   ok(mk(0.43).ideal === 'check' && /margin is too thin/.test(mk(0.43).why) && /not enough fold equity/.test(mk(0.394).why) && /only ~<b>39%<\/b>/.test(mk(0.394).why) &&
     /margin is too thin/.test(mk(0.396).why) && /about <b>50%<\/b>/.test(mk(0.4996).why) && mk(0.4996).ideal === 'check' && mk(0.5).ideal === 'bet',
@@ -2150,10 +2303,14 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   const asks = [
     [{ kind: 'calljam', pos: 'BTN', depth: 10 }, { q: 'Call the jam or fold?', cls: '', btns: FOLD + CALL }],
     [{ kind: 'bbopt', limpers: 1, depth: 30 }, { q: 'Check or raise?', cls: '', btns: '<button class="act fold" data-a="check">Check</button><button class="act raise" data-a="raise">Raise</button>' }],
-    [{ kind: 'open', pos: 'SB', depth: 100, free: true }, { q: 'Raise, limp (just call the big blind), or fold?', cls: 'three',
+    // Rewritten 2026-12-17 (F1): the small blind limps only on the simpler charts (20 and 30bb); at 50 and 100bb the solve
+    // raises or folds, so the spot asks that.
+    [{ kind: 'open', pos: 'SB', depth: 30, free: true }, { q: 'Raise, limp (just call the big blind), or fold?', cls: 'three',
       btns: FOLD + '<button class="act call" data-a="limp">Limp</button><button class="act raise" data-a="open">Raise</button>' }],
-    [{ kind: 'open', pos: 'SB', depth: 100 }, { q: 'Raise, limp, or fold?', cls: 'three',
+    [{ kind: 'open', pos: 'SB', depth: 30 }, { q: 'Raise, limp, or fold?', cls: 'three',
       btns: FOLD + '<button class="act call" data-a="limp">Limp</button><button class="act raise" data-a="open">Raise</button>' }],
+    [{ kind: 'open', pos: 'SB', depth: 100, free: true }, { q: 'Raise or fold?', cls: '', btns: FOLD + '<button class="act raise" data-a="open">Raise</button>' }],
+    [{ kind: 'open', pos: 'SB', depth: 50 }, { q: 'Raise or fold?', cls: '', btns: FOLD + '<button class="act raise" data-a="open">Raise</button>' }],
     [{ kind: 'open', pos: 'BTN', depth: 100 }, { q: 'Raise or fold?', cls: '', btns: FOLD + '<button class="act raise" data-a="open">Raise</button>' }],
     [{ kind: 'open', pos: 'EP', depth: 10 }, { q: 'Jam or fold?', cls: '', btns: FOLD + '<button class="act jam" data-a="open">Jam</button>' }],
     [{ kind: 'iso', pos: 'CO', limpers: 1, depth: 100 }, { q: 'Raise or fold?', cls: '', btns: FOLD + '<button class="act raise" data-a="open">Raise</button>' }],
@@ -2183,8 +2340,8 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   const PH = 'The chart raises this hand from here (about 40% of hands).';
   const verdicts = [
     ['free right', { plainHead: PH, right: true, marginal: false, idealAct: 'open', idealWord: 'Raise' }, 'open', { cls: 'good', head: '✓ Raise', sub: PH }],
-    ['free wrong', { plainHead: PH, right: false, marginal: false, idealAct: 'fold', idealWord: 'Fold' }, 'open', { cls: 'bad', head: '✗ The app’s answer: Fold', sub: PH }],
-    ['free marginal, other', { plainHead: PH, right: true, marginal: true, idealAct: 'call', idealWord: 'Call' }, 'fold', { cls: 'mix', head: '≈ Close. The app’s answer: Call', sub: 'Yours is fine too. ' + PH }],
+    ['free wrong', { plainHead: PH, right: false, marginal: false, idealAct: 'fold', idealWord: 'Fold' }, 'open', { cls: 'bad', head: '✗ Better: Fold', sub: PH }],
+    ['free marginal, other', { plainHead: PH, right: true, marginal: true, idealAct: 'call', idealWord: 'Call' }, 'fold', { cls: 'mix', head: '≈ Close. Better: Call', sub: 'Yours is fine too. ' + PH }],
     ['free marginal, ideal', { plainHead: PH, right: true, marginal: true, idealAct: 'call', idealWord: 'Call' }, 'call', { cls: 'good', head: '✓ Call', sub: PH + ' Close: the other answer is fine too.' }],
     ['Mix', { verb: 'Mix', right: true, marginal: true, idealAct: 'bet', idealWord: 'Bet' }, 'check', { cls: 'mix', head: '≈ Bet', sub: '' }],
     ['Pro marginal, ideal', { right: true, marginal: true, idealAct: 'call', idealWord: 'Call' }, 'call', { cls: 'good', head: '✓ Call <span class="dim">(close — the other line’s fine too)</span>', sub: '' }],
@@ -2200,11 +2357,21 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   // T-S3 The pools, judged here with the drill's own graders, not with the pick's helpers.
   const SEATS = ['EP', 'MP', 'CO', 'BTN', 'SB'], DEP = { open: [10, 20, 30, 50, 100], calljam: [8, 10, 12, 15], vs3bet: [20, 30, 50, 100] };
   const FAMDEP = { first100: [100], firstMid: [20, 30, 50], first10: [10], calljam: DEP.calljam, vs3bet: DEP.vs3bet };
-  const FAMANS = { first100: ['fold', 'limp', 'open'], firstMid: ['fold', 'limp', 'open'], first10: ['fold', 'open'], calljam: ['call', 'fold'], vs3bet: ['call', 'fold'] };
-  const actsOf = s => s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && s.depth >= 20 ? ['fold', 'limp', 'open'] : ['fold', 'open'];
+  // Rewritten 2026-12-17 (F1): at 50 and 100bb the solve grades first in and the re-raise (poker.js). The small blind is raise
+  // or fold there (first100 has no limp), a re-raise cell names your seat and must answer the same against every seat that
+  // can re-raise you from that side, and those spots have no line to be near (they join clean and turned, as below).
+  const SOLVED = d => d === 50 || d === 100;
+  const FAMANS = { first100: ['fold', 'open'], firstMid: ['fold', 'limp', 'open'], first10: ['fold', 'open'], calljam: ['call', 'fold'], vs3bet: ['call', 'fold', 'threebet'] };
+  const actsOf = s => s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && s.depth >= 20 && !SOLVED(s.depth) ? ['fold', 'limp', 'open'] : ['fold', 'open'];
   const opens = (seat, d, L) => { const v = P.openEval(seat, d, L); return v.in && !v.marginal; };
+  const spotId = s => [s.kind, s.kind === 'vs3bet' ? s.pos3 + (SOLVED(s.depth) ? '/' + s.pos : '') : s.pos, s.depth, s.label].join('|');
   // Exactly one button right on both tiers, none close, the same one: the 4a6566b rule.
   const judge = s => {
+    if (s.kind === 'vs3bet' && SOLVED(s.depth) && !s.raiser) {
+      const rs = (s.pos && T.DAILY_SEATS[s.pos3][s.pos]) || [];
+      const each = rs.map(r => judge(Object.assign({}, s, { raiser: r })));
+      return rs.length && opens(s.pos, s.depth, s.label) && each.every(x => x && x === each[0]) ? each[0] : null;
+    }
     let ideal = null;
     for (const free of [true, undefined]) {
       const c = Object.assign({ mode: 'pf' }, s, { free }), as = actsOf(c), gs = as.map(a => T.gradePF(c, a)), right = as.filter((a, i) => gs[i].right);
@@ -2216,6 +2383,7 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   // How far from the grader's line, in its own units (the share of hands it ranks by, or bb of all-in value).
   const dist = s => {
     const L = s.label;
+    if ((s.kind === 'open' || s.kind === 'vs3bet') && SOLVED(s.depth)) return null;   // the solve's: no line (see above)
     if (s.kind === 'calljam') return { d: Math.abs(P.callEval(s.pos, s.depth, L).ev), lo: P.EV_MARGIN, hi: 0.75 };
     if (s.kind === 'open' && s.depth <= 12) return { d: Math.abs(P.openEval(s.pos, s.depth, L).ev), lo: P.EV_MARGIN, hi: 0.75 };
     if (s.kind === 'open' && s.pos !== 'SB') { const v = P.openEval(s.pos, s.depth, L); return { d: Math.abs(v.p - v.t), lo: P.MARGIN, hi: 0.12 }; }
@@ -2230,23 +2398,28 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
     const pool = T.dailyPool(fam), ids = new Set();
     sizes[fam] = pool.length; answers[fam] = {}; turnsBy[fam] = {};
     pool.forEach(s => {
-      const id = [s.kind, s.pos || s.pos3, s.depth, s.label].join('|'), bad = m => poolBad.push(fam + ' ' + id + ': ' + m);
+      const id = spotId(s), bad = m => poolBad.push(fam + ' ' + id + ': ' + m);
       if (ids.has(id)) bad('twice'); ids.add(id);
       answers[fam][s.ideal] = (answers[fam][s.ideal] || 0) + 1;
       if (T.dailyFam(s) !== fam || FAMDEP[fam].indexOf(s.depth) < 0 || (s.kind === 'vs3bet' ? ['ip', 'oop'].indexOf(s.pos3) < 0 : SEATS.indexOf(s.pos) < 0)) bad('not this family’s');
       if (judge(s) !== s.ideal) bad('not clean: ' + judge(s) + ' vs ' + s.ideal);
       const ln = dist(s);
-      if (!(ln.d > ln.lo && ln.d <= ln.hi)) bad('not near the line: ' + ln.d);
-      if (s.kind === 'vs3bet' && !['EP', 'MP', 'CO', 'BTN'].some(h => T.DAILY_SEATS[s.pos3][h] && opens(h, s.depth, s.label))) bad('no seat raises it');
+      if (ln && !(ln.d > ln.lo && ln.d <= ln.hi)) bad('not near the line: ' + ln.d);
+      if (s.kind === 'vs3bet' && (SOLVED(s.depth) ? !(T.DAILY_SEATS[s.pos3][s.pos] && opens(s.pos, s.depth, s.label))
+        : !['EP', 'MP', 'CO', 'BTN'].some(h => T.DAILY_SEATS[s.pos3][h] && opens(h, s.depth, s.label)))) bad('no seat raises it');
       // The lesson: an adjacent seat or depth where the same hand is clean and answers differently.
       const tn = T.dailyTurns(s, s.ideal)[0];
       if (!tn) return bad('no seat or stack turns it');
       turnsBy[fam][tn.by] = (turnsBy[fam][tn.by] || 0) + 1;
       const o = tn.s, ds = DEP[s.kind === 'calljam' ? 'calljam' : s.kind === 'vs3bet' ? 'vs3bet' : 'open'];
-      const adj = tn.by === 'depth' ? (o.kind === s.kind && (o.pos || o.pos3) === (s.pos || s.pos3) && Math.abs(ds.indexOf(o.depth) - ds.indexOf(s.depth)) === 1)
+      const adj = tn.by === 'depth' ? (o.kind === s.kind && (s.kind === 'vs3bet' ? o.pos3 === s.pos3 : o.pos === s.pos) && Math.abs(ds.indexOf(o.depth) - ds.indexOf(s.depth)) === 1)
         : (o.depth === s.depth && (s.kind === 'vs3bet' ? o.pos3 !== s.pos3 : Math.abs(SEATS.indexOf(o.pos) - SEATS.indexOf(s.pos)) === 1));
-      if (!adj || judge(o) !== tn.ideal || tn.ideal === s.ideal) bad('its turn is not an adjacent clean spot with another answer');
+      // a re-raise at the solve's depths keeps your seat; and a lesson's two sides are both the solve's, or both the simpler charts'
+      const same = s.kind !== 'vs3bet' || !SOLVED(s.depth) || o.pos === s.pos;
+      if (!adj || !same || SOLVED(o.depth) !== SOLVED(s.depth) || judge(o) !== tn.ideal || tn.ideal === s.ideal) bad('its turn is not an adjacent clean spot with another answer');
       if (tn.by !== (s.depth === 100 ? 'seat' : 'depth') && T.dailyTurns(s, s.ideal).some(x => x.by === (s.depth === 100 ? 'seat' : 'depth'))) bad('the lesson comes in the wrong order');
+      // A re-raise at the solve's depths turns on the stack only (study.js dailyTurns: the seat would read as position).
+      if (s.kind === 'vs3bet' && SOLVED(s.depth) && T.dailyTurns(s, s.ideal).some(x => x.by === 'seat')) bad('a solved re-raise turned by the seat');
     });
     if (Object.keys(answers[fam]).sort().join() !== FAMANS[fam].join()) poolBad.push(fam + ': answers ' + Object.keys(answers[fam]).sort().join('/'));
   });
@@ -2257,23 +2430,29 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   ok(!/squeeze|limpRR|cold3b|\biso\b|bbopt/.test(JSON.stringify(T.DAILY_FAMS.map(T.dailyPool))), 'and none of the multiway kinds');
 
   // T-S4 Golden days. A deliberate tables, charts or pool change that moves them updates them in the same commit.
+  // Rewritten 2026-12-17 (F1): the decks were rebuilt on the solve's grading (and DAILY_SALT moved to 4), so every golden day
+  // moved; the three last rows pin re-raises at 100bb and at 50bb (seat against seat; their lessons turn on the stack only) and
+  // the small blind at 100bb (raise or fold).
   const GOLD = [
-    ['2026-10-12', {kind: 'calljam', pos: 'EP', depth: 10, label: 'A4o', c1: 'As', c2: '4h'}, 'fold'],   // calljam
-    ['2026-10-13', {kind: 'open', pos: 'CO', depth: 20, label: 'K7o', c1: 'Kc', c2: '7d'}, 'fold'],   // firstMid
-    ['2026-10-14', {kind: 'open', pos: 'EP', depth: 10, label: 'A9o', c1: 'Ac', c2: '9s'}, 'open'],   // first10
-    ['2026-10-15', {kind: 'open', pos: 'CO', depth: 100, label: 'T6s', c1: 'Td', c2: '6d'}, 'fold'],   // first100
-    ['2026-10-16', {kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'oop', depth: 50, label: 'JTs', c1: 'Jd', c2: 'Td'}, 'fold'],   // vs3bet
-    ['2026-10-20', {kind: 'open', pos: 'BTN', depth: 100, label: '75s', c1: '7h', c2: '5h'}, 'open'],   // first100
-    ['2026-10-21', {kind: 'open', pos: 'SB', depth: 30, label: 'T3s', c1: 'Td', c2: '3d'}, 'limp'],   // firstMid
-    ['2026-10-23', {kind: 'open', pos: 'BTN', depth: 50, label: '53s', c1: '5h', c2: '3h'}, 'fold'],   // firstMid
-    ['2026-10-25', {kind: 'vs3bet', pos: 'MP', raiser: 'BB', pos3: 'ip', depth: 100, label: 'K7s', c1: 'Kh', c2: '7h'}, 'call'],   // vs3bet
-    ['2026-10-29', {kind: 'vs3bet', pos: 'EP', raiser: 'MP', pos3: 'oop', depth: 100, label: 'A5s', c1: 'As', c2: '5s'}, 'fold'],   // vs3bet
-    ['2026-10-31', {kind: 'open', pos: 'BTN', depth: 10, label: 'K2o', c1: 'Kd', c2: '2c'}, 'fold'],   // first10
-    ['2026-11-03', {kind: 'calljam', pos: 'SB', depth: 10, label: 'Q6o', c1: 'Qh', c2: '6s'}, 'call'],   // calljam
-    ['2026-11-11', {kind: 'open', pos: 'SB', depth: 100, label: '63s', c1: '6s', c2: '3s'}, 'limp'],   // first100
-    ['2026-12-31', {kind: 'calljam', pos: 'CO', depth: 10, label: 'Q8s', c1: 'Qc', c2: '8c'}, 'fold'],   // calljam
-    ['2027-01-01', {kind: 'open', pos: 'CO', depth: 10, label: 'A5o', c1: 'As', c2: '5h'}, 'open'],   // first10
-    ['2028-02-29', {kind: 'open', pos: 'SB', depth: 10, label: 'Q2s', c1: 'Qs', c2: '2s'}, 'open']    // first10
+    ['2026-10-12', {kind: 'calljam', pos: 'BTN', depth: 8, label: 'Q2s', c1: 'Qh', c2: '2h'}, 'fold'],   // calljam
+    ['2026-10-13', {kind: 'open', pos: 'MP', depth: 50, label: 'Q8s', c1: 'Qd', c2: '8d'}, 'fold'],   // firstMid
+    ['2026-10-14', {kind: 'open', pos: 'BTN', depth: 10, label: 'T4s', c1: 'Tc', c2: '4c'}, 'fold'],   // first10
+    ['2026-10-15', {kind: 'calljam', pos: 'BTN', depth: 8, label: 'K4o', c1: 'Ks', c2: '4d'}, 'call'],   // calljam
+    ['2026-10-16', {kind: 'open', pos: 'CO', depth: 100, label: 'Q4s', c1: 'Qs', c2: '4s'}, 'fold'],   // first100
+    ['2026-10-20', {kind: 'open', pos: 'SB', depth: 10, label: 'J3s', c1: 'Js', c2: '3s'}, 'open'],   // first10
+    ['2026-10-21', {kind: 'calljam', pos: 'SB', depth: 10, label: '96s', c1: '9s', c2: '6s'}, 'fold'],   // calljam
+    ['2026-10-23', {kind: 'open', pos: 'MP', depth: 20, label: '33', c1: '3s', c2: '3c'}, 'fold'],   // firstMid
+    ['2026-10-25', {kind: 'calljam', pos: 'CO', depth: 8, label: 'K5o', c1: 'Ks', c2: '5h'}, 'fold'],   // calljam
+    ['2026-10-29', {kind: 'calljam', pos: 'EP', depth: 12, label: 'A7s', c1: 'Ac', c2: '7c'}, 'call'],   // calljam
+    ['2026-10-31', {kind: 'calljam', pos: 'SB', depth: 15, label: 'J7s', c1: 'Jd', c2: '7d'}, 'fold'],   // calljam
+    ['2026-11-03', {kind: 'open', pos: 'BTN', depth: 10, label: 'Q7o', c1: 'Qh', c2: '7c'}, 'fold'],   // first10
+    ['2026-11-11', {kind: 'open', pos: 'SB', depth: 10, label: 'Q2s', c1: 'Qd', c2: '2d'}, 'open'],   // first10
+    ['2026-12-31', {kind: 'open', pos: 'EP', depth: 20, label: 'A9o', c1: 'Ah', c2: '9s'}, 'fold'],   // firstMid
+    ['2027-01-01', {kind: 'calljam', pos: 'SB', depth: 12, label: 'Q5o', c1: 'Qh', c2: '5s'}, 'fold'],   // calljam
+    ['2028-02-29', {kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'oop', depth: 100, label: 'A6s', c1: 'Ah', c2: '6h'}, 'fold'],   // vs3bet
+    ['2026-10-24', {kind: 'vs3bet', pos: 'CO', raiser: 'BTN', pos3: 'oop', depth: 100, label: 'KJo', c1: 'Kc', c2: 'Jd'}, 'fold'],   // vs3bet
+    ['2026-10-18', {kind: 'vs3bet', pos: 'MP', raiser: 'CO', pos3: 'oop', depth: 50, label: 'A8s', c1: 'As', c2: '8s'}, 'call'],   // vs3bet
+    ['2026-10-26', {kind: 'open', pos: 'SB', depth: 100, label: 'K5o', c1: 'Ks', c2: '5c'}, 'fold']    // first100
   ];
   const pick = s => s && { kind: s.kind, pos: s.pos, raiser: s.raiser, pos3: s.pos3, depth: s.depth, label: s.label, c1: s.c1, c2: s.c2 };
   const badGold = GOLD.filter(([k, want, ans]) => { const s = SD.spot(k); return !same(pick(s), pick(Object.assign({}, want))) || judge(s) !== ans; })
@@ -2286,7 +2465,7 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   const rec0 = recorded.length, train0 = localStorage.getItem('pokerlog.train'), cur0 = T.cur();
   const realRandom = Math.random, CARD = /^[2-9TJQKA][shdc]$/, detBad = [], spots = {};
   const inPool = {};
-  T.DAILY_FAMS.forEach(f => T.dailyPool(f).forEach(x => { inPool[[x.kind, x.kind === 'vs3bet' ? x.pos3 : x.pos, x.depth, x.label].join('|')] = x; }));
+  T.DAILY_FAMS.forEach(f => T.dailyPool(f).forEach(x => { inPool[spotId(x)] = x; }));
   Math.random = () => { throw new Error('Math.random in the daily pick'); };
   try {
     KEYS.forEach(k => {
@@ -2294,7 +2473,7 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
       try { s = SD.spot(k); s2 = SD.spot(k); } catch (e) { detBad.push(k + ' threw ' + e.message); return; }
       spots[k] = s;
       if (!same(s, s2) || s === s2) detBad.push(k + ' not deterministic');
-      const x = s && inPool[[s.kind, s.kind === 'vs3bet' ? s.pos3 : s.pos, s.depth, s.label].join('|')];
+      const x = s && inPool[spotId(s)];
       if (!x || s.mode !== 'pf' || T.dailyFam(s) !== T.dailyTurn(T.dayNum(k)).fam) { detBad.push(k + ' not a spot of the day’s family'); return; }
       if (P.handLabel(s.c1, s.c2) !== s.label || s.c1 === s.c2 || !CARD.test(s.c1) || !CARD.test(s.c2)) detBad.push(k + ' cards ' + s.c1 + s.c2 + ' ' + s.label);
       if (s.kind === 'vs3bet') {
@@ -2328,14 +2507,15 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
     (weeks[wk] = weeks[wk] || []).push(f);
     famDays[f] = (famDays[f] || 0) + 1;
     if (s.depth !== 100) proDays++;
-    const id = [s.kind, s.kind === 'vs3bet' ? s.pos3 : s.pos, s.depth, s.label].join('|');
+    const id = spotId(s);
     if (last[id] != null) gap = Math.min(gap, i - last[id]);
     last[id] = i;
     const a = judge(s); ans[a] = (ans[a] || 0) + 1;
     run = prev === a ? run + 1 : 1; maxRun = Math.max(maxRun, run); prev = a;
     if (prevFam === f) famRun++; prevFam = f;
     const deck = T.dailyDeck(f), x = deck[c.t % deck.length];
-    if (c.fam !== f || x.kind !== s.kind || x.depth !== s.depth || x.label !== s.label || (x.pos3 || x.pos) !== (s.kind === 'vs3bet' ? s.pos3 : s.pos)) deckBad++;
+    if (c.fam !== f || x.kind !== s.kind || x.depth !== s.depth || x.label !== s.label || (x.pos3 || x.pos) !== (s.kind === 'vs3bet' ? s.pos3 : s.pos) ||
+      (x.kind === 'vs3bet' && SOLVED(x.depth) && x.pos !== s.pos)) deckBad++;
   });
   const full = Object.keys(weeks).filter(w => weeks[w].length === 7);
   const weekBad = full.filter(w => T.DAILY_FAMS.some(f => weeks[w].filter(x => x === f).length !== T.DAILY_WEEK[f]));
@@ -2394,7 +2574,10 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   let nViews = 0;
   T.DAILY_FAMS.forEach(fam => T.dailyPool(fam).forEach(x => {
     const s = Object.assign({ mode: 'pf' }, x, { c1: x.label[0] + 's', c2: x.label[1] + (x.label[2] === 's' ? 's' : 'h') });
-    if (s.kind === 'vs3bet') { s.pos = T.dailyHeroes(s.pos3, s.depth, s.label).filter(h => { const tn = T.dailyTurns(x, x.ideal)[0]; return tn.by !== 'depth' || opens(h, tn.s.depth, s.label); })[0]; s.raiser = T.DAILY_SEATS[s.pos3][s.pos][0]; }
+    if (s.kind === 'vs3bet') {
+      if (!SOLVED(s.depth)) s.pos = T.dailyHeroes(s.pos3, s.depth, s.label).filter(h => { const tn = T.dailyTurns(x, x.ideal)[0]; return tn.by !== 'depth' || opens(h, tn.s.depth, s.label); })[0];
+      s.raiser = T.DAILY_SEATS[s.pos3][s.pos][0];
+    }
     delete s.ideal;
     const bad = m => viewBad.push(fam + ' ' + [s.kind, s.pos, s.pos3, s.depth, s.label].join(' ') + ': ' + m), W = FREEW(s), tn = T.dailyTurns(s, x.ideal)[0];
     global.isPro = () => false;
@@ -2409,10 +2592,11 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
       const turn = lesson(s, x.ideal, tn, false);
       seenTurn[turn.replace(/\d+/g, 'N')] = 1;
       const tease = s.depth === 100 ? '' : 'From Pro’s preflop practice: ' + (s.kind === 'calljam' ? 'every all-in' : 'every stack size') + ', unlimited.';
-      if (v.head !== (right ? '✓ ' + W(x.ideal) : '✗ The app’s answer: ' + W(x.ideal)) || v.vcls !== (right ? 'good' : 'bad') || v.chose !== (right ? '' : W(a)) ||
+      if (v.head !== (right ? '✓ ' + W(x.ideal) : '✗ Better: ' + W(x.ideal)) || v.vcls !== (right ? 'good' : 'bad') || v.chose !== (right ? '' : W(a)) ||
         v.sub !== T.dailyReason(s, x.ideal) || !/^The (chart|all-in chart|<span class="term"[^>]*data-term="nash"[^>]*>all-in chart<\/span>) /.test(v.sub) || v.turn !== turn ||
         v.tease !== tease || v.why !== '' || v.r !== (right ? 'right' : 'wrong') || v.ideal !== x.ideal || v.guide !== (!right && fam === 'first100')) bad('free ' + a + ': ' + JSON.stringify(v));
-      if (!/\d+% of hands/.test(txt(v.sub)) || /undefined|NaN|null/.test(v.head + v.sub + v.turn)) bad('a hole in the reason');
+      // (the solve's re-raise counts the hands you raised first, as Charts does)
+      if (!/\d+% of (the )?hands( you raised)?/.test(txt(v.sub)) || /undefined|NaN|null/.test(v.head + v.sub + v.turn)) bad('a hole in the reason');
     });
     delete global.isPro;
     const p = SD.view(s), pAsk = T.pfAsk(s);
@@ -2423,7 +2607,7 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
         v.turn !== lesson(s, x.ideal, tn, true) || /big blinds|Against/.test(v.turn)) bad('Pro ' + a + ': ' + v.turn);
     });
   }));
-  ok(viewBad.length === 0, 'every pool spot, every answer (' + nViews + ' free verdicts): free reads plain words with the drill’s buttons ("All-in" for Jam), "The app’s answer", "You chose", the chart’s reason with its number, the seat or stack that turns it, and Pro’s depths say where they are from; Pro the drill’s own verdict and why; the grade the same on both' +
+  ok(viewBad.length === 0, 'every pool spot, every answer (' + nViews + ' free verdicts): free reads plain words with the drill’s buttons ("All-in" for Jam), "Better:", "You chose", the chart’s reason with its number, the seat or stack that turns it, and Pro’s depths say where they are from; Pro the drill’s own verdict and why; the grade the same on both' +
     (viewBad.length ? ' — ' + viewBad.slice(0, 4).join(' | ') : ''));
   ok(Object.keys(seenTurn).length >= 6, 'the lessons it says: ' + Object.keys(seenTurn).slice(0, 12).join(' / '));
   // realScore (the drill) is realVerdict plus the stats: the same words, and realVerdict moves nothing.
@@ -2445,8 +2629,8 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   const fv = SD.view(callDay), fw = SD.view(callDay, 'fold');
   ok(!/Free re-raise \(3-bet\) spot|fctr|class="rep"/.test(fv.spot) && fv.spot.includes('<span class="nw">re-raised (3-bet)</span>') && fv.q === '4-bet (raise again), call, or fold?',
     'an earlier preflop row, free: it spends nothing and says so nowhere; "re-raised (3-bet)" never splits; the drill’s free question');
-  ok(fw.vcls === 'bad' && fw.head === '✗ The app’s answer: Call' && /^The chart calls the re-raise with this hand/.test(fw.sub) && fw.chose === 'Fold' && fw.r === 'wrong' && !fw.tease,
-    'free, a miss: "✗ The app’s answer: Call", the chart’s reason, "You chose Fold", and no word of Pro (100bb is free)');
+  ok(fw.vcls === 'bad' && fw.head === '✗ Better: Call' && /^The chart calls the re-raise with this hand/.test(fw.sub) && fw.chose === 'Fold' && fw.r === 'wrong' && !fw.tease,
+    'free, a miss: "✗ Better: Call", the chart’s reason, "You chose Fold", and no word of Pro (100bb is free)');
   ok(SD.view(callDay, 'threebet').chose === '4-bet (raise again)' && SD.view(openDay, 'open').guide === true && SD.view(openDay, 'fold').chose === '',
     'free: the 4-bet chosen is said with its meaning; a missed 100bb open points at the guide');
   delete global.isPro;
@@ -2474,20 +2658,84 @@ console.log('today’s hand: the daily pick (Home, 2026-10-13: one hard preflop 
   els['drillMode'].onclick(ev(['m', tr.mode || 'pf']));
 }
 
-console.log('booted straight onto Study (index.html#study): the drill is drawn');
+console.log('a backup\'s drill stats are data: cleaned on the way in, escaped on the way out (security-2)');
+{
+  // A restored backup writes pokerlog.train as the file has it (app-data restoreFrom); hydrateStats read it
+  // with Object.assign and renderStats printed it as markup: a <style> in "best" covered the whole app.
+  const keep = localStorage.getItem('pokerlog.train'), T = window.StudyUI._test;
+  const evil = '<style>body::after{content:"x";position:fixed;inset:0}</style><img src=x onerror=alert(1) data-pwn=1>';
+  localStorage.setItem('pokerlog.train', JSON.stringify({ v: 2, att: evil, cor: '5', mix: -3, streak: 1e99, best: evil, mode: '<b>', pfStyle: evil, pfDepth: 'deep', postDepth: {}, optsOpen: 'yes', oddsHard: false,
+    byMode: { flop: { a: 4, c: 3 }, turn: { a: evil, c: 1 }, river: { a: 2, c: 9 }, constructor: { a: 1, c: 1 }, '<x>': { a: 1, c: 1 } },
+    byDepth: { 100: { a: 3, c: 2 }, '<i>': { a: 1, c: 1 }, 30: 'x', '__proto__': { a: 1, c: 1 } },
+    misses: [{ kind: 'open', pos: 'CO', depth: 100 }, { kind: evil, pos: 'CO' }, { kind: 'vs', opener: evil, depth: 30, extra: evil }, 'x', null, [1]] }));
+  window.StudyReloadStats();
+  const h = els['drillStats']._html, st = T.stats();
+  // Rewritten 2026-12-11 (the CALM3 review): the stats draw nothing before the drill's first answer, and the file's text count
+  // is 0 once cleaned, so here #drillStats is empty and this line holds the chips and the filters only. The full check (no
+  // <style>, no <img>, no stray tag from the file's own keys) reads what is drawn from the first answer, below.
+  ok(h === '' && !/<style|<img|onerror|data-pwn|<x>|<i>/.test(els['drillMode']._html + els['drillOpts']._html + els['drillHead']._html),
+    'nothing of the file reaches the page as markup before the first answer: the stats undrawn, the chips, the filters and the heading clean');
+  ok(st.att === 0 && st.cor === 0 && st.mix === 0 && st.best === 0 && st.streak === 1e9, 'the counts are whole numbers from 0 (text and negatives are 0; a huge number is capped)');
+  ok(st.mode === 'pf' && st.pfStyle === undefined && st.pfDepth === 'deep' && st.postDepth === undefined && st.optsOpen === undefined && st.oddsHard === false,
+    'the filters keep only their own values');
+  ok(JSON.stringify(st.byMode) === '{"flop":{"a":4,"c":3},"river":{"a":2,"c":2}}' && JSON.stringify(st.byDepth) === '{"100":{"a":3,"c":2}}',
+    'the splits keep only the drill\'s own keys, with right never above asked (' + JSON.stringify(st.byMode) + ' ' + JSON.stringify(st.byDepth) + ')');
+  ok(JSON.stringify(st.misses) === '[{"kind":"open","pos":"CO","depth":100},{"kind":"vs","depth":30}]', 'a missed spot keeps only a spot\'s own fields, each of its type (' + JSON.stringify(st.misses) + ')');
+  // Rewritten 2026-12-11 (CALM3; CALM-2026-12-11 §5.2): the stats draw from the drill's first answer (the file's text count is
+  // 0 once cleaned, so nothing is drawn from it yet); one answer, and the good splits show under "By street".
+  T.setCur({ mode: 'pf', kind: 'open', pos: 'EP', depth: 100, c1: '7s', c2: '2h', label: '72o' }); els['drillBtns'].onclick(ev(['a', 'fold']));
+  const h1 = els['drillStats']._html, hd1 = els['drillHead']._html;
+  // Rewritten 2026-12-11 (the CALM3 review): the stray-tag check is back on what is drawn (it had dropped <x> and <i>, the keys
+  // planted in byMode and byDepth), over the stats, the splits and the heading's count.
+  ok(/Flop <b>75%<\/b> · 4/.test(h1) && /River <b>100%<\/b> · 2/.test(h1) && /right of/.test(h1) && /of 1 right/.test(hd1) &&
+    !/<style|<img|onerror|data-pwn|<x>|<i>/.test(h1 + hd1),
+    'from the first answer, nothing of the file reaches the page as markup (no <style>, no <img>, no stray tag in the stats, the splits or the heading), and what is good still shows');
+  localStorage.setItem('pokerlog.train', '{"v":1,"att":3,"cor":2,"byDepth":{"100":{"a":3,"c":2}},"misses":[{"kind":"open","pos":"CO","depth":100}]}');
+  window.StudyReloadStats();
+  ok(T.stats().att === 3 && T.stats().cor === 2 && JSON.stringify(T.stats().byDepth) === '{}' && T.stats().misses.length === 0 && T.stats().v === 2, 'an older copy (v1) keeps its counts and starts the depth splits and misses again, as before');
+  localStorage.setItem('pokerlog.train', 'not json');
+  window.StudyReloadStats();
+  ok(T.stats().att === 0 && T.stats().v === 2, 'a copy that is not JSON starts fresh');
+  localStorage.setItem('pokerlog.train', keep);
+  window.StudyReloadStats();
+}
+
+console.log('the drill\'s hand row draws the app\'s card; the launch veil is app-boot\'s');
+{
+  const T = window.StudyUI._test, src = require('fs').readFileSync(path.join(APP, 'study.js'), 'utf8');
+  T.setCur({ mode: 'pf', kind: 'open', pos: 'CO', depth: 100, c1: 'Td', c2: 'Ah', label: 'ATo' });
+  const h = els['drillHand']._html;
+  ok(handCards(h) === 2 && !/class="pc"/.test(h) && h.indexOf('aria-label="Ace of hearts"') > 0 && h.indexOf('aria-label="Ace of hearts"') < h.indexOf('aria-label="Ten of diamonds"') && /<b>10<\/b>/.test(h) && /class="hole"/.test(h),
+    'a preflop spot: two PT cards (one rank over a drawn suit, said in words), the higher first, none of the old ones (design-13)');
+  ok(/class="pt-card[^"]* ring/.test(h), 'with the hairline that shows a white card on the white panel');
+  const keepPT = window.PT; delete window.PT;
+  T.setCur(T.cur());
+  ok(/class="pc"/.test(els['drillHand']._html) && handCards(els['drillHand']._html) === 0, 'before ptui.js has loaded (a cold boot onto Practice) the old card stands in, never an empty row');
+  window.PT = keepPT; T.setCur(T.cur());
+  // Rewritten 2026-12-10 (ROUND WP10; contract C13 rewritten): the launch veil is the body's class "boot", in the markup from
+  // the first byte, over every screen (it was #tab-home's, put on by app-boot.js). study.js still lifts no veil of any kind:
+  // app-boot.js does, once the screen the app opens on is drawn with every script in.
+  ok(!/remove\('boot'\)|toggle\('boot'|body\.className|classList\.add\('boot'\)/.test(src.replace(/\/\/.*$/gm, '')), 'study.js leaves the launch veil (the body\'s boot class) to app-boot.js, which lifts it once the landing screen has drawn (perf-1, C13)');
+}
+
+// Rewritten 2026-12-15 (HOME3): the drill is the Drill window's (#tab-drill; HOME-2026-12-15 §5.2), so a reload onto it
+// ("#drill") is what boots onto the drill now; Practice's own page is tiles.
+console.log('booted straight onto the Drill window (a reload\'s #drill): the drill is drawn');
 {
   // Review T6: a standalone guide's "Back to Study" boots the app at #study. showTab ran in
   // app-boot before this file loaded, so the Drill was never drawn: no modes, no spot, no buttons.
-  // The file now draws it at load when the Study tab is showing and the app shell is there.
+  // The file now draws it at load when the Drill window is showing and the app shell is there.
   const fresh = () => { const src = require('fs').readFileSync(path.join(APP, 'study.js'), 'utf8'); require('vm').runInThisContext(src, { filename: 'study.js' }); };
-  const keep = window.StudyUI, blank = () => ['drillSpot', 'drillMode', 'drillBtns'].forEach(id => { els[id]._html = ''; });
+  const keep = window.StudyUI, blank = () => ['drillSpot', 'drillMode', 'drillBtns', 'drillTitle'].forEach(id => { els[id]._html = ''; els[id].textContent = ''; });
   let locked = 0;
   window.applyStudyLock = () => { locked++; };
-  els['tab-study'].hidden = true; blank(); fresh();
-  ok(!els['drillSpot']._html && !els['drillBtns']._html && locked === 0, 'Study not showing at load: nothing drawn (showTab draws it later)');
-  els['tab-study'].hidden = false; blank(); fresh();
-  ok(els['drillSpot']._html && els['drillBtns']._html && /data-m=/.test(els['drillMode']._html) && locked === 1,
-    'Study showing at load: the mode row, a spot and its buttons, and the tier lock applied');
+  const tab = document.getElementById('tab-drill');
+  tab.hidden = true; blank(); fresh();
+  ok(!els['drillSpot']._html && !els['drillBtns']._html && locked === 0, 'the Drill window not showing at load: nothing drawn (showTab draws it later)');
+  tab.hidden = false; blank(); fresh();
+  // Rewritten 2026-12-17 (the 12-17 round, R2; ROUND-2026-12-17 §3.3): the window is "Preflop" (it was "Raise or fold").
+  ok(els['drillSpot']._html && els['drillBtns']._html && els['drillTitle'].textContent === 'Preflop' && locked === 1,
+    'the Drill window showing at load: a spot and its buttons, the window named for its street (Preflop), and the tier lock applied');
   delete window.applyStudyLock; blank(); fresh();
   ok(!els['drillSpot']._html, 'and standalone (no app shell) the file draws nothing by itself');
   window.StudyUI = keep;

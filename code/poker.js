@@ -225,9 +225,100 @@
     return evalAt(callThreshold(bucket, stack), label);
   }
 
+  /* ---- The solve: one source of truth where it covers the spot (the 12-17 round, F1) ----
+     www/ranges.js (PreflopRanges, made by tools/preflop_solve.js) is our own preflop equilibrium for six-handed cash at
+     100 and 50 big blinds, with mixed frequencies; Charts draws it. Where it covers a spot (first in, facing one open,
+     facing a 3-bet after you opened), the evaluators below grade from it, so the drill, Today's hand, the course and the
+     cheat sheet say what Charts says. The rule (BRIEF rule 6: right / close / not this time, never a solver's verdict):
+       - an action is right when the solve takes it 30% of the time or more, or when it is the solve's most frequent play;
+       - close when it takes it 10% to 30% of the time;
+       - not this time under 10%.
+     A spot it does not cover (10, 20 and 30bb, push/fold, limped pots, squeezes, cold 3-bets, 4-bets) keeps tables.js and
+     nash.js below, unchanged. The solve never limps first in, so neither does the small blind here. Read lazily: index.html
+     loads ranges.js before this file, and a suite that loads this file alone gets the tables. */
+  var SOLVE_SEAT = { EP: 'UTG', MP: 'HJ', CO: 'CO', BTN: 'BTN', SB: 'SB', BB: 'BB' };
+  var RIGHT_AT = 0.30, CLOSE_AT = 0.10;
+  var SOLVE_ACTS = ['raise', 'call', 'fold'];
+  function ranges() { return g.PreflopRanges || null; }
+  function solvedAt(depth) { var R = ranges(); return !!(R && typeof R.has === 'function' && R.has(depth)); }
+  // A hand's cell in the solve's 169 (row r, column c over AKQJT98765432; pairs on the diagonal, suited above it), or -1.
+  function cellOf(label) {
+    var a = RORD.indexOf(label && label[0]), b = RORD.indexOf(label && label[1]);
+    if (a < 0 || b < 0) return -1;
+    if (label.length === 2) return a === b ? a * 13 + a : -1;
+    var hi = Math.min(a, b), lo = Math.max(a, b);
+    return a === b ? -1 : label[2] === 's' ? hi * 13 + lo : lo * 13 + hi;
+  }
+  // The solve's chart for a spot, or null where it has none. kind: 'open' (a = your seat), 'vsOpen' (a = the opener,
+  // b = you), 'vs3bet' (a = you, the opener; b = the 3-bettor). Seats are the engine's (EP, MP, ...).
+  function solveChart(depth, kind, a, b) {
+    var R = ranges();
+    if (!solvedAt(depth) || !SOLVE_SEAT[a] || (kind !== 'open' && !SOLVE_SEAT[b])) return null;
+    try { return R.get(depth, kind, kind === 'open' ? SOLVE_SEAT[a] : SOLVE_SEAT[a] + '>' + SOLVE_SEAT[b]) || null; } catch (e) { return null; }
+  }
+  // A hand's frequencies in a spot: {raise, call, fold} (each 0..1), or null (no chart, or the hand never reaches the spot,
+  // as a hand you never raise first facing a 3-bet).
+  function solveFreq(depth, kind, a, b, label) {
+    var ch = solveChart(depth, kind, a, b), i = cellOf(label);
+    if (!ch || i < 0 || ch.raise[i] == null) return null;
+    return { raise: ch.raise[i], call: ch.call[i], fold: ch.fold[i] };
+  }
+  // The solve's most frequent play (a tie goes to the more active one: raise, then call).
+  function solveTop(f) { return f.raise >= f.call && f.raise >= f.fold ? 'raise' : f.call >= f.fold ? 'call' : 'fold'; }
+  // An answer's grade: 'right', 'close' or 'wrong' (the app says "not this time"). act: 'raise', 'call' or 'fold'.
+  function solveGrade(f, act) {
+    var x = f[act] || 0;
+    return act === solveTop(f) || x >= RIGHT_AT ? 'right' : x >= CLOSE_AT ? 'close' : 'wrong';
+  }
+  // Mixed: a play other than the most frequent is taken 10% of the time or more.
+  function solveMixed(f) { var t = solveTop(f); return SOLVE_ACTS.some(function (k) { return k !== t && f[k] >= CLOSE_AT; }); }
+  // Each play's share of the hands that reach the spot, combo-weighted (6 a pair, 4 suited, 12 offsuit), and facing a
+  // 3-bet weighted by how often you raised the hand first: the numbers Charts' bar says. {raise, call, fold}, or null.
+  var shareMemo = {};
+  function solveShares(depth, kind, a, b) {
+    var id = depth + '|' + kind + '|' + a + '|' + b;
+    if (id in shareMemo) return shareMemo[id];
+    var ch = solveChart(depth, kind, a, b), w = kind === 'vs3bet' ? solveChart(depth, 'open', a) : null, out = null;
+    if (ch && (kind !== 'vs3bet' || w)) {
+      var t = 0, s = { raise: 0, call: 0, fold: 0 };
+      for (var i = 0; i < 169; i++) {
+        if (ch.raise[i] == null) continue;
+        var r = Math.floor(i / 13), c = i % 13, k = (r === c ? 6 : r < c ? 4 : 12) * (w ? w.raise[i] || 0 : 1);
+        t += k; s.raise += k * ch.raise[i]; s.call += k * ch.call[i]; s.fold += k * ch.fold[i];
+      }
+      if (t) out = { raise: s.raise / t, call: s.call / t, fold: s.fold / t };
+    }
+    return (shareMemo[id] = out);
+  }
+  // A first-in grade from the solve, in openEval's shape ({in, marginal, p, t}) plus the solve's numbers: in = the solve
+  // raises it more often than not; marginal = the other play is taken 10% of the time or more (no fixed question can rest
+  // on it); t = the seat's raising share. Null where the solve does not cover it.
+  function solveOpen(pos, depth, label) {
+    var f = solveFreq(depth, 'open', pos, null, label);
+    if (!f) return null;
+    var sh = solveShares(depth, 'open', pos);
+    return { in: solveTop(f) === 'raise', marginal: solveMixed(f), p: openPct(label, depth), t: sh ? sh.raise : 0,
+      solve: true, freq: { raise: f.raise, call: 0, fold: f.fold }, mixed: solveMixed(f) };
+  }
+  // A facing-a-raise or facing-a-3-bet grade from the solve, in bandEval's shape ({action, tb, call, nearTb, nearCall})
+  // plus the solve's numbers (action 'threebet' is the raise: the 3-bet facing an open, the 4-bet facing a 3-bet). tb and
+  // call are the range's shares (raise; raise + call). Both "near" flags say the same thing: the hand is mixed.
+  function solveBand(depth, kind, a, b, label) {
+    var f = solveFreq(depth, kind, a, b, label);
+    if (!f) return null;
+    var sh = solveShares(depth, kind, a, b) || { raise: 0, call: 0 }, top = solveTop(f), mx = solveMixed(f);
+    return { action: top === 'raise' ? 'threebet' : top, p: kind === 'vs3bet' ? pct(label) : defendPct(label, depth), tb: sh.raise, call: sh.raise + sh.call,
+      nearTb: mx, nearCall: mx, solve: true, freq: f, mixed: mx };
+  }
+  // The share of hands the solve raises first in from a seat (Charts' "Raise N%"), or the simpler chart's line elsewhere.
+  function openShare(pos, depth) { var sh = solveShares(depth, 'open', pos); return sh ? sh.raise : openThreshold(pos, depth); }
+
   // Pocket Card model (depths 10/20/30)
   function openThreshold(pos, depth) { var r = OPEN[depth] || OPEN[20]; return r[pos] != null ? r[pos] : r.CO; }
-  function openIn(pos, depth, label) { return inOpenRange(label, openThreshold(pos, depth), depth); }
+  function openIn(pos, depth, label) {
+    var so = solveOpen(pos, depth, label);
+    return so ? so.in : inOpenRange(label, openThreshold(pos, depth), depth);
+  }
   function vsAction(depth, openerPos, label) {       // 'threebet' | 'call' | 'fold'
     var row = (VS[depth] || VS[20])[openerPos] || VS[20].CO;
     var p = defendPct(label, depth);
@@ -243,6 +334,8 @@
     // Short-stack first-in is a jam, graded by the Nash solve. The dealer emits 12bb
     // spots too; OPEN has no 12 row, so they used to silently grade against OPEN[20].
     if ((depth === 10 || depth === 12) && nash()) return jamEval(pos, depth, label);
+    var so = solveOpen(pos, depth, label);                          // 100 and 50bb: the solve (above)
+    if (so) return so;
     var t = openThreshold(pos, depth), p = openPct(label, depth);   // opening: realization rank
     if (p == null) return { in: false, marginal: false, p: 1, t: t };
     return { in: p <= t, marginal: Math.abs(p - t) <= MARGIN, p: p, t: t };
@@ -264,8 +357,18 @@
       nearTb: Math.abs(p - row.tb) <= m, nearCall: Math.abs(p - row.call) <= m
     };
   }
-  function vsEval(depth, openerPos, label) { return bandEval(vsThresholds(depth, openerPos), label, false, depth); }
-  function blindVsEval(seat, depth, openerPos, label) { return bandEval(blindVsThresholds(seat, depth, openerPos), label, false, depth); }
+  // Facing one open, folded to you. heroSeat (your seat) is what the solve needs: with it, 100 and 50bb grade from the
+  // solve; without it (and at the other depths) the simpler table below, as before.
+  function vsEval(depth, openerPos, label, heroSeat) {
+    return (heroSeat && solveBand(depth, 'vsOpen', openerPos, heroSeat, label)) || bandEval(vsThresholds(depth, openerPos), label, false, depth);
+  }
+  function blindVsEval(seat, depth, openerPos, label) {
+    return solveBand(depth, 'vsOpen', openerPos, seat, label) || bandEval(blindVsThresholds(seat, depth, openerPos), label, false, depth);
+  }
+  // The simpler tables alone, for a spot the solve does not cover that is graded like facing an open (a raise over
+  // limpers: study.js gradePF's limped squeeze).
+  function vsEvalTables(depth, openerPos, label) { return bandEval(vsThresholds(depth, openerPos), label, false, depth); }
+  function blindVsEvalTables(seat, depth, openerPos, label) { return bandEval(blindVsThresholds(seat, depth, openerPos), label, false, depth); }
 
   // Raise-war adjustments: a strength-ranked prefix misorders 3-bet/4-bet zones.
   // AK plays far ABOVE its raw all-in rank there (blocks AA/KK, dominates the
@@ -387,7 +490,18 @@
     pair: trm('Folding it is close: live re-raises are big, so a small pair rarely gets the price to call one just to hit three of a kind (about 15 times the call should still be behind).')
   };
   function isSpecHand(label) { return label.length === 2 || label[2] === 's'; }   // pair or suited
-  function vs3betEval(depth, posBucket, label) {
+  // heroSeat (where you opened) and raiserSeat (who 3-bet you) are what the solve needs: with both, 100 and 50bb grade from
+  // it, for a hand you raise first there; a hand the solve never opens from that seat, and the other depths, keep the table.
+  function vs3betEval(depth, posBucket, label, heroSeat, raiserSeat) {
+    var so = heroSeat && raiserSeat ? solveBand(depth, 'vs3bet', heroSeat, raiserSeat, label) : null;
+    if (so) {
+      // The owner's live-fold call (2026-10-09, VS3BET_LIVEFOLD_IP below) holds on the solve too: in position at 100bb, where
+      // the solve calls one of those hands, a fold is close, never wrong, with the reason (study.js gradeSolve reads liveFold).
+      // In position: a blind re-raised you, and you are not the small blind.
+      var ipSeats = (raiserSeat === 'SB' || raiserSeat === 'BB') && heroSeat !== 'SB';
+      if (ipSeats && depth >= 100 && VS3BET_LIVEFOLD_IP[label] && so.action === 'call') { so.nearCall = true; so.liveFold = tr(LIVEFOLD_WHY[VS3BET_LIVEFOLD_IP[label]]); }
+      return so;
+    }
     var row = (VS3BET[depth] || VS3BET[30])[posBucket] || VS3BET[30].ip;
     var pw = pct(label);
     // "Close" is relative to the band, as in bandEval: an absolute ±3.5% made folding JJ
@@ -444,7 +558,11 @@
   // depth-scaled (wide deep, thins short). 10bb = Nash jam, no limp.
   var SB_LIMP = { 20: 0.52, 30: 0.56, 50: 0.62, 100: 0.68 };
   function sbLimpCutoff(depth) { return SB_LIMP[depth] != null ? SB_LIMP[depth] : SB_LIMP[30]; }
+  // At 100 and 50bb the solve covers the small blind, and it never limps: raise or fold there, as from every seat (the
+  // 12-17 round, F1). The raise / limp / fold band below stays for the simpler charts at 20 and 30bb.
   function sbAction(depth, label) {                      // 'raise' | 'limp' | 'fold'
+    var so = solveOpen('SB', depth, label);
+    if (so) return so.in ? 'raise' : 'fold';
     if (depth <= 10) return openIn('SB', depth, label) ? 'raise' : 'fold';   // jam/fold, no limp
     if (openPct(label, depth) <= openThreshold('SB', depth)) return 'raise';
     if (defendPct(label, depth) <= sbLimpCutoff(depth)) return 'limp';        // complete the playable band
@@ -452,6 +570,9 @@
   }
   // marginal bands at the raise/limp and limp/fold boundaries
   function sbEval(depth, label) {
+    var so = solveOpen('SB', depth, label);
+    if (so) return { action: so.in ? 'raise' : 'fold', nearRaise: so.mixed, nearLimp: false, raiseT: so.t, limpT: so.t, op: so.p, dp: defendPct(label, depth),
+      solve: true, freq: so.freq, mixed: so.mixed };
     var act = sbAction(depth, label);
     var rt = openThreshold('SB', depth), lc = sbLimpCutoff(depth);
     var op = openPct(label, depth), dp = defendPct(label, depth);
@@ -504,7 +625,11 @@
     VS_BB: VS_BB, VS_SB: VS_SB, blindVsThresholds: blindVsThresholds, blindVsEval: blindVsEval,
     squeezeEval: squeezeEval, squeezeThresholds: squeezeThresholds, vs3betEval: vs3betEval, isoThreshold: isoThreshold, isoEval: isoEval,
     sbAction: sbAction, sbEval: sbEval, sbLimpCutoff: sbLimpCutoff,
-    VSCOLD3B: VSCOLD3B, cold3bEval: cold3bEval, VS4BET: VS4BET, vs4betEval: vs4betEval
+    VSCOLD3B: VSCOLD3B, cold3bEval: cold3bEval, VS4BET: VS4BET, vs4betEval: vs4betEval,
+    // the solve (www/ranges.js) where it covers the spot
+    SOLVE_SEAT: SOLVE_SEAT, RIGHT_AT: RIGHT_AT, CLOSE_AT: CLOSE_AT, solvedAt: solvedAt, solveFreq: solveFreq, solveTop: solveTop,
+    solveGrade: solveGrade, solveMixed: solveMixed, solveShares: solveShares, openShare: openShare,
+    vsEvalTables: vsEvalTables, blindVsEvalTables: blindVsEvalTables
   };
   g.Poker = Poker;
   if (typeof module !== 'undefined' && module.exports) module.exports = Poker;

@@ -1,4 +1,4 @@
-const CACHE = 'pokerlog-v160';
+const CACHE = 'pokerlog-v173';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './i18n.js', './storage.js',
   './playbook.html', './horse.html', './howto.html', './privacy.html', './guide.js',
   // The Library's guides (LAUNCH_PLAN §8): Poker basics and four free guides, nine Pro chapters, one shared stylesheet.
@@ -6,10 +6,15 @@ const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './i18n.j
   './course-opening.html', './course-facing-raise.html', './course-reraised.html', './course-ranges.html',
   './course-flop.html', './course-facing-bets.html', './course-turn-river.html', './course-live-field.html',
   './course-results.html',
-  './charts.js', './tables.js', './nash.js', './poker.js', './dealer.js', './postflop.js', './handeval.js', './equity.js',
+  './charts.js', './tables.js', './ranges.js', './nash.js', './poker.js', './dealer.js', './postflop.js', './handeval.js', './equity.js',
   './app-core.js', './app-log.js', './app-history.js', './app-results.js', './app-data.js',
   './app-ui.js', './app-home.js', './app-progress.js', './app-boot.js',
-  './study.js', './odds.js', './swings.js', './realspots.json', './realhands.json'];
+  './study.js', './odds.js', './swings.js', './realspots.json', './realhands.json',
+  // The beginner-first rebuild (2026-12): the shared helpers, the course's engines and content, its screens, their styles;
+  // the pictures (pics.js, pics.css: HOME-2026-12-15 HOME6) after the helpers.
+  './ui.css', './course.css', './table.css', './sheet.css', './pics.css',
+  './ptui.js', './pics.js', './rules.js', './exercises.js', './lessons.js', './lessons-a.js', './lessons-b.js', './lessons-c.js',
+  './table.js', './learn.js', './sheet.js', './night.js'];
 // The seven translations (i18n/README.md): l10n/assets.js is built by tools/i18n.js and lists
 // every file under l10n/, so a new language or page is in the snapshot without editing this.
 importScripts('./l10n/assets.js');

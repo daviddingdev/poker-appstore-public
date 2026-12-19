@@ -32,6 +32,7 @@
   // Every locked tap opens the Pro screen on what was tapped (app-ui openPro: 'drills', 'post', 'more3'
   // or 'charts'); run standalone (the study suite), the plain tab.
   function goPro(from) {
+    ftSettle();        // a Full hand's table stops where its hand stands: nothing plays on under the Pro screen
     if (typeof window.openPro === 'function') window.openPro(from);
     else if (window.showTab) window.showTab('Pro');
   }
@@ -42,13 +43,48 @@
   var Store = (typeof window !== 'undefined' && window.Store) || null;
   function readStats() { return Store ? Store.get(LS) : localStorage.getItem(LS); }
   function writeStats(v) { if (Store) Store.set(LS, v); else localStorage.setItem(LS, v); }
+  // What comes back from storage is data, not trusted markup: a restored backup writes this key as the file
+  // has it (app-data restoreFrom), and renderStats prints these values. So the stats are rebuilt field by
+  // field: counts as whole numbers from 0, the filters from their own short lists, the splits only under
+  // the keys the drill writes, and a missed spot only with the fields a spot has, each of its own type.
+  // Anything else is dropped (2026-12 review, security-2: a backup's "best" reached #drillStats as a <style>).
+  var STAT_PICK = { pfStyle: ['live', 'hard'], pfDepth: ['all', 'short', 'deep', 'leak', 'jam', 'raises'], postDepth: ['all', 'short', 'deep', 'leak', 'jam', 'raises'],
+    mode: ['pf', 'flop', 'turn', 'river', 'hands', 'odds'] };
+  function cleanCount(v) { var n = Number(v); return typeof v === 'number' && isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1e9) : 0; }
+  function cleanSplit(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+    var a = cleanCount(r.a), c = Math.min(cleanCount(r.c), a);
+    return a ? { a: a, c: c } : null;
+  }
+  var MISS_STR = /^[A-Za-z0-9]{1,12}$/;
+  function cleanMiss(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.kind !== 'string' || !MISS_STR.test(m.kind)) return null;
+    var o = { kind: m.kind };
+    ['pos', 'opener', 'raiser', 'vseat', 'pos3', 'blind'].forEach(function (k) { if (typeof m[k] === 'string' && MISS_STR.test(m[k])) o[k] = m[k]; });
+    ['callers', 'limpers', 'depth'].forEach(function (k) { if (typeof m[k] === 'number' && isFinite(m[k]) && m[k] >= 0 && m[k] <= 1000) o[k] = Math.round(m[k]); });
+    if (typeof m.limped === 'boolean') o.limped = m.limped;
+    return o;
+  }
+  function cleanStats(raw) {
+    var s = freshStats(), own = function (k) { return Object.prototype.hasOwnProperty.call(raw, k); };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return s;
+    ['att', 'cor', 'mix', 'streak', 'best'].forEach(function (k) { s[k] = cleanCount(raw[k]); });
+    Object.keys(STAT_PICK).forEach(function (k) { if (own(k) && STAT_PICK[k].indexOf(raw[k]) >= 0) s[k] = raw[k]; });
+    if (typeof raw.optsOpen === 'boolean') s.optsOpen = raw.optsOpen;
+    if (typeof raw.oddsHard === 'boolean') s.oddsHard = raw.oddsHard;
+    var bm = raw.byMode && typeof raw.byMode === 'object' ? raw.byMode : {};
+    STAT_PICK.mode.forEach(function (k) { var r = Object.prototype.hasOwnProperty.call(bm, k) ? cleanSplit(bm[k]) : null; if (r) s.byMode[k] = r; });
+    // the depth splits and the misses changed shape at v2: an older copy starts them again
+    if (raw.v !== 2) return s;
+    var bd = raw.byDepth && typeof raw.byDepth === 'object' && !Array.isArray(raw.byDepth) ? raw.byDepth : {};
+    Object.keys(bd).forEach(function (k) { var r = /^\d{1,3}$/.test(k) ? cleanSplit(bd[k]) : null; if (r) s.byDepth[k] = r; });
+    if (Array.isArray(raw.misses)) s.misses = raw.misses.map(cleanMiss).filter(Boolean).slice(0, 40);
+    return s;
+  }
   function hydrateStats() {
-    try { stats = Object.assign(freshStats(), JSON.parse(readStats() || '{}')); }
-    catch (e) { stats = freshStats(); }
-    if (!stats.byMode) stats.byMode = {};
-    if (!stats.byDepth) stats.byDepth = {};
-    if (!stats.misses) stats.misses = [];
-    if (stats.v !== 2) { stats.byDepth = {}; stats.misses = []; stats.v = 2; }  // depth/miss schema changed
+    var raw = null;
+    try { raw = JSON.parse(readStats() || '{}'); } catch (e) { raw = null; }
+    stats = cleanStats(raw);
   }
   hydrateStats();
   // Eviction recovery for THIS key. app-boot's Store.recover() resolves asynchronously,
@@ -60,6 +96,11 @@
     hydrateStats();
     mode = stats.mode || mode;
     if (mode === 'odds') mode = 'hands';
+    // The Drill window the player sees keeps its group (the home round, HOME3; its review): a restore, or the eviction
+    // recovery, read back another window's street (Pro's River under an open "Raise or fold"), and the next deal went by it
+    // with the window still named Raise or fold and no street chips. The mode goes to the group's first street instead; the
+    // stored mode is left as restored, so a cold open starts on its own group.
+    if (group !== 'mine' && !inGroup(mode)) mode = GROUPS[group][0];
     oddsHard = stats.oddsHard !== false;
     if (typeof renderModeSel === 'function') { renderModeSel(); renderStats(); }
   };
@@ -94,6 +135,16 @@
   function streetLc(st) { return STREET_LC[st] ? tr(STREET_LC[st]) : st; }
   // i18n: the drill's mode tabs (streets of a hand, and "Full hands": whole real hands played through)
   var MODES = [{ v: 'pf', t: tr('Preflop') }, { v: 'flop', t: tr('Flop') }, { v: 'turn', t: tr('Turn') }, { v: 'river', t: tr('River') }, { v: 'hands', t: tr('Full hands') }];
+  // The Drill window's groups (the home round, HOME-2026-12-15 §5.2; "THE DRILL WINDOW", below): the modes each deals, its
+  // name, and the group a mode belongs to. The window opens on the group of the mode it last held (a cold reload).
+  var GROUPS = { pf: ['pf'], post: ['flop', 'turn', 'river'], full: ['hands'], mine: [] };
+  // i18n: the drill window's names, in the top bar and on Practice's tiles: decisions before the flop; decisions on the flop, turn and river; whole real hands played through; the player's own flagged hands replayed. Poker's own words: Preflop and Postflop
+  // Rewritten 2026-12-17 (the 12-17 round, R2; ROUND-2026-12-17 §3.3): Raise or fold → Preflop, After the flop → Postflop, Your
+  // flagged hands → Flagged hands, the names of the tiles that open them (app-home.js renderPracticeTiles).
+  var GROUP_TITLE = { pf: trm('Preflop'), post: trm('Postflop'), full: trm('Full hands'), mine: trm('Flagged hands') };
+  function groupOf(m) { return m === 'hands' ? 'full' : m === 'flop' || m === 'turn' || m === 'river' ? 'post' : 'pf'; }
+  var group = groupOf(mode);
+  function inGroup(m) { return (GROUPS[group] || GROUPS.pf).indexOf(m) >= 0; }
   function spotKey(s) { return [s.kind, (s.blind || '') + (s.pos || s.opener || s.pos3 || ''), s.vseat || '', s.raiser || '', s.depth].join('|'); }
   function rnd(n) { return (Math.random() * n) | 0; }
 
@@ -121,6 +172,8 @@
   // stands for UTG to the lojack. The small blind keeps its sentence: its ante clause is long already.
   // i18n: after "Everyone folds to you · you’re in a middle seat · ": how many players still act after you before the flop ("the 2 blinds": the small and the big blind)
   var SEAT_AFTER = { EP: tr('5 or more players act after you'), MP: tr('4 players act after you'), CO: tr('3 players act after you'), BTN: tr('only the 2 blinds act after you') };
+  // i18n: Practice's Preflop, after "Folds to you in the cutoff · ": how many players act after you before the flop, short (the 18th round)
+  var SEAT_LEFT = { EP: tr('5 or more act after you'), MP: tr('4 act after you'), CO: tr('3 act after you'), BTN: tr('2 act after you') };
   // Why the seat plays as wide as it does, under a free first-in answer (P20; David reads): the
   // players still to act after you, said once per seat in place of a bare percentile.
   var SEAT_WHY = {
@@ -128,7 +181,9 @@
     MP: tr('Four players still act after you, so play strong hands and a few more.'),
     CO: tr('Only three players act after you, so you can play more hands.'),
     BTN: tr('Only the blinds act after you, so you can play many more hands.'),
-    SB: tr('Only the big blind is left and you already have chips in, so you play many hands, some by just calling.')
+    // Rewritten 2026-12-17 (F1): "…so you play many hands, some by just calling." The free drill's small blind is the
+    // 100bb solve's now, which raises or folds and never limps.
+    SB: tr('Only the big blind is left and you already have chips in, so you raise many hands.')
   };
   // Under a Fold answer the reason must not argue for playing the hand: "Only the blinds act after
   // you, so you can play many more hands." under "✗ The app’s answer: Fold" read as "then why fold?"
@@ -139,7 +194,7 @@
     MP: tr('Four players still act after you, so play strong hands and a few more, but not this one.'),
     CO: tr('Only three players act after you, so you can play more hands, but not this one.'),
     BTN: tr('Only the blinds act after you, so you can play many more hands, but not this one.'),
-    SB: tr('Only the big blind is left and you already have chips in, so you play many hands, but not this one.')
+    SB: tr('Only the big blind is left and you already have chips in, so you raise many hands, but not this one.')
   };
   // The app shell's glossary term (app-core term()): a tap shows the meaning inline. Standalone
   // (test_ui_smoke, no shell) it is the plain words.
@@ -185,6 +240,54 @@
     return b.length >= 3 && b[b.length - 1] === e.villPos ? b.length + 1 : 0;
   }
   function seatTxt(t) { return String(t == null ? '' : t).replace(/\bUTG\b(?![–+])/g, 'UTG–LJ').replace(/\bMP\b/g, 'HJ'); }
+  // ---------- THE DRILL WINDOW BEFORE THE SEATS LESSON (HOME3) ----------
+  // HOME-2026-12-15 §15.3: while seatsTaught() is false (a start, basics or home player before u7-l3, or u7's quiz at 80%)
+  // the Drill window names every seat in words in its Raise or fold, After the flop and Full hands groups, as Full hands'
+  // names mode and Charts' chips do: the spot's lines, the action lines, the answers and the chained Next. study.js's own
+  // sentences take the seat's noun (posName, SEAT_NOUN) where poker.js's name went; then one pass over what the window
+  // draws (seatWords) puts every code left (the pools' lines, the engine's notes, a seat in a template) in words: the seat's
+  // noun after "the" ("SB checks" → "The small blind checks", "you’re the BB" → "you’re the big blind"), and a code in
+  // brackets after the seat's own name goes ("an early seat (UTG–LJ)" → "an early seat"; the Japanese and Chinese catalogs'
+  // full-width brackets too, "（UTG〜LJ）"). Tags and their attributes are never touched. Your own flagged hands keep their
+  // saved lines (the shorthand is a contract): a replay (mine) is never reworded. Other languages take the noun alone, the
+  // article theirs (English leads).
+  // Rewritten 2026-12-15 (HOME3, after review): a bare code took SEAT_WORD's phrase, which is indefinite for the two seats a
+  // full table has several of ("an early seat", "a middle seat"). In a line that names a seat twice that read as strangers:
+  // "An early seat raises to 2.0 · a middle seat raises to 6.3 · an early seat calls … you’re the middle seat", the re-raise
+  // being your own and the two early seats one player. The drill's tables are six-handed (dealer.js ORDER, the pools' six
+  // seats): one seat of each, so every seat is "the" one, and your own reads as "you’re the middle seat" says it.
+  // i18n: a seat's name with no article, where a sentence already has one: "you’re the middle seat", "from the early seat"
+  var SEAT_NOUN = { EP: trm('early seat'), MP: trm('middle seat'), CO: trm('cutoff'), BTN: trm('button'), SB: trm('small blind'), BB: trm('big blind') };
+  var CODE_KEY = { 'UTG–LJ': 'EP', 'UTG〜LJ': 'EP', UTG: 'EP', LJ: 'EP', EP: 'EP', HJ: 'MP', MP: 'MP', CO: 'CO', BTN: 'BTN', SB: 'SB', BB: 'BB' };
+  var CODE_RE = 'UTG[–〜]LJ|UTG(?:\\+\\d)?|LJ|HJ|CO|BTN|SB|BB|MP|EP';
+  // s: the spot being drawn (the drill's own, cur, by default). Today's hand (s.daily) is Home's and Practice's card, not the
+  // Drill window's: it keeps its words as they are.
+  function wordsOn(s) { var x = (s === undefined ? cur : s) || {}; return !seatsTaught() && !x.mine && !x.daily; }
+  function posName(p, s) { return wordsOn(s) && SEAT_NOUN[p] ? tr(SEAT_NOUN[p]) : P.POS_NAME[p]; }
+  function seatWords(html, s) {
+    if (html == null || !wordsOn(s)) return html;
+    var I = typeof window !== 'undefined' && window.I18N, en = !I || !I.lang || I.lang === 'en';
+    var str = String(html);
+    // A code in brackets after the seat's own name: dropped, its tags kept (ASCII brackets, or the full-width ones ja and zh write).
+    str = str.replace(new RegExp('<[^>]*>|\\s*[(（]((?:<[^>]+>)*)(?:' + CODE_RE + ')((?:<[^>]+>)*)[)）]', 'g'), function (m, t1, t2) { return m.charAt(0) === '<' ? m : (t1 || '') + (t2 || ''); });
+    return str.replace(new RegExp('<[^>]*>|' + (en ? '\\b(?:(the|The) ((?:<[^>]+>)*))?' : '()()') + '\\b(' + CODE_RE + ')\\b', 'g'), function (m, art, tags, code, at, all) {
+      if (m.charAt(0) === '<') return m;
+      var key = CODE_KEY[code] || CODE_KEY[code.replace(/\+\d$/, '')];
+      if (!key) return m;
+      if (art) return art + ' ' + (tags || '') + tr(SEAT_NOUN[key]);
+      // A sentence or a row starts here (nothing before it, a stop, a colon, an arrow, or a block's edge): capitalised.
+      var k = at, edge = false;
+      while (k > 0) {
+        var c = all.charAt(k - 1);
+        if (/\s/.test(c)) { k--; continue; }
+        if (c === '>') { var lt = all.lastIndexOf('<', k - 1); if (lt < 0) break; if (/^<(\/span|\/?div|br|\/?p|\/?li)\b/i.test(all.slice(lt, k))) edge = true; k = lt; continue; }
+        break;
+      }
+      // English: "the" and the seat's noun, one seat one player (the header above); SEAT_WORD stays the one-off mention's.
+      var w = en ? 'the ' + tr(SEAT_NOUN[key]) : tr(SEAT_NOUN[key]);
+      return edge || k === 0 || /[.:!?→]/.test(all.charAt(k - 1)) ? cap1(w) : w;
+    });
+  }
   // A locked postflop spot on the free tier is a preview, read by a beginner (§4b): in or out of
   // position in words, with the term to tap; the seat a tap away from its meaning. Pro keeps
   // the regulars' letters.
@@ -244,7 +347,13 @@
     // so there it reads "Hands" (index.html .mw/.mn); VoiceOver always hears the full name.
     // i18n: under the Flop tab while today's free after-the-flop hand is unused: "1 free today", and "1 free" on narrow phones
     var oneFree = tr('1 free today'), oneFreeN = tr('1 free');
-    $('drillMode').innerHTML = MODES.map(function (m) {
+    // The window's group draws its own chips only (the home round, HOME3): After the flop's Flop | Turn | River; a group of one
+    // street (Raise or fold, Full hands) or the replay draws no row at all.
+    var shown = MODES.filter(function (m) { return inGroup(m.v); });
+    if (shown.length < 2) shown = [];
+    $('drillMode').hidden = !shown.length;
+    // (Postflop's "Decisions on the flop" under its chips went in the 18th round: the lit chip and the table say it.)
+    $('drillMode').innerHTML = shown.map(function (m) {
       var tf = glow && m.v === 'flop', lk = free && m.v !== 'pf' && !(taste && TASTE_MODES[m.v]);
       // i18n: the short form of the "Full hands" tab, for narrow phones
       var t = m.v === 'hands' ? '<span class="mw">' + m.t + '</span><span class="mn">' + tr('Hands') + '</span>'
@@ -255,7 +364,7 @@
     // The control is a drill filter, not settings — the owner himself asked "what is this
     // Options tab?", which is the whole argument for the name. It appears only when it does
     // something, and always says what it is currently doing. Hidden on the free tier.
-    var body = free ? '' : optionsHtml();
+    var body = free || group === 'mine' ? '' : optionsHtml();
     if (!body) { $('drillOptsBtn').innerHTML = ''; $('drillOpts').hidden = true; $('drillOpts').innerHTML = ''; wireDrillMode(); return; }
     var optsOpen = stats.optsOpen === true;
     var sum = optSummary();
@@ -340,6 +449,8 @@
       if (e.target.closest('[data-opts]')) { stats.optsOpen = !stats.optsOpen; saveStats(); renderModeSel(); return; }
       var b = e.target.closest('[data-m]'); if (!b) return;
       mode = b.dataset.m;
+      // A chip is always one of the window's own streets; the mode and the window's group never disagree (setGroup names it).
+      if (!inGroup(mode)) setGroup(groupOf(mode));
       // On the free tier a locked mode is a preview: it is never saved as the mode Study reopens on.
       if (cardPro() || mode === 'pf') { stats.mode = mode; saveStats(); }
       pendingChain = null;
@@ -594,7 +705,9 @@
   var TASTE_MODES = { flop: 1, turn: 1, river: 1, hands: 1 };
   function localDay(t) {
     if (window.Dealer && window.Dealer.dayKey) return window.Dealer.dayKey(t);
-    var d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    // as Dealer.dayKey writes it, and the shell's dateOf: "2026-12-05", not "2026-12-5" (code-health/duplicated-helpers)
+    var d = new Date(t), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
   }
   function tasteUsedOn(drills, t) {
     var k = localDay(t == null ? Date.now() : t);
@@ -758,6 +871,18 @@
   // (flop checked through → you stab → they check-raise). Caller side: barreled
   // (you called the flop c-bet → they fire again). The three checked-through
   // lines (delayed/probe/probeRaised) were under-represented — David's catch.
+  // A villain hand's category on a board (the first n cards; 0: all of it), worked out once a hand a spot. The equity loop
+  // (HandEval.equityVsRange) asks the line's condition again for every sample it draws, and the condition classified the
+  // same few hundred hands about 16,000 times a river spot (code-health/ui-smoke-59s: 54 of test_ui_smoke's 59 s, and an
+  // offline River or Turn spot that slow on a phone). classifyFlop draws no random number, so the answers, and the random
+  // numbers the deal and the equity draw, are what they were: the same spots, the same grades.
+  function catMemo(n) {
+    var m = Object.create(null);
+    return function (c1, c2, b) {
+      var k = c1 + c2 + b.join('');
+      return k in m ? m[k] : (m[k] = PF.classifyFlop([c1, c2], n ? b.slice(0, n) : b).category);
+    };
+  }
   function scenarioTurn(facingOnly) {
     var raises = pfDepthFocus() === 'raises';              // 🔼 raises: face small bets you can RAISE (no facing-a-check-raise)
     facingOnly = facingOnly || pfDepthFocus() === 'leak' || raises;
@@ -813,8 +938,7 @@
     var price = facing ? PF.requiredEquity(bet, potT) : null;
     // villain range conditioned on the WHOLE story: flop action × turn action
     var combos = P.bandCombos(villRange.band[0], villRange.band[1]);
-    var FC = function (c1, c2, b) { return PF.classifyFlop([c1, c2], b.slice(0, 3)).category; };
-    var TC = function (c1, c2, b) { return PF.classifyFlop([c1, c2], b).category; };
+    var FC = catMemo(3), TC = catMemo(0);   // a villain hand's category on the flop, on the turn: once a hand a spot
     // a turn check-raise (after checking the flop) is POLARIZED — nutted value +
     // a few semibluffs/bluffs, almost no medium hands (those just call)
     var XR = { value: 0.85, draw: 0.55, airdraw: 0.30, air: 0.18, overs: 0.05, medium: 0.08 };
@@ -896,9 +1020,7 @@
     var bet = faceBet ? Math.round(pot * frac.f * 2) / 2 : null;
     var price = faceBet ? PF.requiredEquity(bet, pot) : null;
     var combos = P.bandCombos(villRange.band[0], villRange.band[1]);
-    var FC = function (c1, c2, b) { return PF.classifyFlop([c1, c2], b.slice(0, 3)).category; };
-    var TC = function (c1, c2, b) { return PF.classifyFlop([c1, c2], b.slice(0, 4)).category; };
-    var RC = function (c1, c2, b) { return PF.classifyFlop([c1, c2], b).category; };
+    var FC = catMemo(3), TC = catMemo(4), RC = catMemo(0);   // on the flop, the turn, the river: once a hand a spot
     var villBet = role === 'defender';                     // villain was the bettor; aggressor = villain called
     var sw = function (cls2, betting) { return betting ? PF.BET_FREQ[cls2] : PF.CONT_FREQ[cls2]; };
     var lineW = function (c1, c2, b) {                     // called/bet flop, then (barrel or checked) turn
@@ -1020,33 +1142,80 @@
   // The pools' lines are English data ("UTG folds · BB bets 2.5", and a hand's tail adds "Flop (As9s4d): …"
   // per street): every rule here reads them as stored. Shown, each action is put in words, one
   // template per action, and a street's heading too; anything else in a line is left as it is.
-  // i18n: one action in a hand's line: {seat} is a seat code (BTN, UTG–LJ…), {amt} a size in big blinds
-  function actWords(a) {
+  // i18n: one action in a hand's line: {seat} is a seat code (BTN, UTG–LJ…) or, on Full hands before the seats
+  // lesson, a player's name at the table (Maya, Jon…), {amt} a size in big blinds
+  // nm (Full hands with its table, ftNames): the seat codes as the table names them, the hero's as "You".
+  function actWords(a, nm) {
     var m = /^(\S+) (folds|checks|calls|bets|raises to)(?: ([\d.]+))?$/.exec(a);
     if (!m) return a;
-    var v = { seat: m[1], amt: locDec(m[3]) };
+    var who = nm && nm[m[1]] ? nm[m[1]] : m[1], amt = locDec(m[3]);
+    if (nm && who === 'You') {
+      // i18n: your own action in a Full hand's line, as the table says it: "You fold", "You check", "You call"
+      if (!m[3]) return m[2] === 'folds' ? tr('You fold') : m[2] === 'checks' ? tr('You check') : m[2] === 'calls' ? tr('You call') : a;
+      // i18n: your own bet or raise in a Full hand's line: {amt} a size in big blinds
+      return m[2] === 'bets' ? tr('You bet {amt}', { amt: amt }) : m[2] === 'raises to' ? tr('You raise to {amt}', { amt: amt }) : a;
+    }
+    var v = { seat: who, amt: amt };
     if (!m[3]) return m[2] === 'folds' ? tr('{seat} folds', v) : m[2] === 'checks' ? tr('{seat} checks', v) : m[2] === 'calls' ? tr('{seat} calls', v) : a;
     return m[2] === 'bets' ? tr('{seat} bets {amt}', v) : m[2] === 'raises to' ? tr('{seat} raises to {amt}', v) : a;
   }
-  function lineWords(t) {
+  function lineWords(t, nm) {
     return String(t == null ? '' : t).split(/(\s+·\s+)/).map(function (p, i) {
       if (i % 2) return p;
       var m = /^(Preflop|Flop|Turn|River) (\([^)]*\)): (.*)$/.exec(p);
       // i18n: a street of a hand's line: {street} its name, {board} its cards in brackets, {actions} what was played
-      return m ? tr('{street} {board}: {actions}', { street: streetCap(m[1].toLowerCase()), board: m[2], actions: actWords(m[3]) }) : actWords(p);
+      return m ? tr('{street} {board}: {actions}', { street: streetCap(m[1].toLowerCase()), board: m[2], actions: actWords(m[3], nm) }) : actWords(p, nm);
     }).join('');
   }
+  // Full hands' rows say who acted the way the table above them does (2026-12, the lead): "You", and the
+  // table's names (Maya, Jon…), for a player who has not had Unit 9's seats lesson (u7-l3, where the seat
+  // codes are taught: BRIEF rule 7), or passed its quiz. A regular, and an install from before the course
+  // (no level), keep the seat codes they have always read (BRIEF §1: level 4 loses nothing). Only with the
+  // table up: without it there are no names to match.
+  // The shell's own test (app-log.js seatCodesTaught: the seat picker's, Guided's Who? row's and the glossary's), so the app
+  // has one (code-health/duplicated-helpers, ROUND-2026-12-10 WP13; learn.js codesTaught asks it the same way). Without the
+  // shell (this file run alone) the same test here.
+  function seatsTaught() {
+    if (typeof window.seatCodesTaught === 'function') { try { var t = window.seatCodesTaught(); if (typeof t === 'boolean') return t; } catch (e) { } }
+    var lv = typeof window.learnLevel === 'function' ? window.learnLevel() : '';
+    if (lv !== 'start' && lv !== 'basics' && lv !== 'home') return true;
+    var db = typeof window.pokerDB === 'function' ? window.pokerDB() : null, rows = db && Array.isArray(db.lessons) ? db.lessons : [];
+    return rows.some(function (r) {
+      return r && !r.sample && (r.id === 'u7-l3' || (r.id === 'u7-test' && r.n > 0 && r.right >= Math.ceil(r.n * 0.8)));
+    });
+  }
+  // The seat code → the table's name for it, the hero's "You"; null where the codes stay.
+  function ftNames(s) {
+    if (!s || !s.hands || !FT.rp || FT.spot !== s || seatsTaught()) return null;
+    var codes = FT.rp.script && FT.rp.script.pool && FT.rp.script.pool.codes;
+    if (!codes || typeof codes !== 'object') return null;
+    var m = {};
+    Object.keys(codes).forEach(function (nm) { if (typeof codes[nm] === 'string') m[codes[nm]] = nm; });
+    return m;
+  }
   function realSpotHtml(s, prog) {
-    var e = s.e, L = quietFolds(e.line || {}), fb = e.decision === 'fcr' ? facedBet(e) : null;
+    var e = s.e, L = quietFolds(e.line || {}), fb = e.decision === 'fcr' ? facedBet(e) : null, nm = ftNames(s);
     // The line itself is the pool's (English data, as tools/phh_build_pool.js wrote it); its street names are ours.
-    function row(n, t) { return t ? '<div class="srow" style="line-height:1.5"><span style="color:var(--dim);display:inline-block;min-width:54px">' + tr(n) + '</span> ' + esc(lineWords(seatTxt(raiseWords(t, n === 'Preflop')))) + '</div>' : ''; }
-    var vp = seatW(e.villPos), hp = seatW(e.heroPos);
+    function row(n, t) {
+      var words = nm ? lineWords(raiseWords(t, n === 'Preflop'), nm) : lineWords(seatTxt(raiseWords(t, n === 'Preflop')));
+      return t ? '<div class="srow" style="line-height:1.5"><span style="color:var(--dim);display:inline-block;min-width:54px">' + tr(n) + '</span> ' + esc(words) + '</div>' : '';
+    }
+    var vp = nm ? esc(nm[e.villPos] || seatTxt(e.villPos)) : seatW(e.villPos), hp = seatW(e.heroPos);
     // The pool's pot already holds the bet you face, while "×pot" is the pot before it. A bet
     // says the pot it went into, so the course's price, bet ÷ (pot + 2 × bet), works off the
     // header: "bets 15bb (1.08×pot) … pot 28.9bb" gave 25% where the feedback said 34% (STUDY-2).
     // A raise keeps the total and says what it holds.
-    var fv = { vill: vp, hero: hp, to: fb && locDec(fb.to), frac: locDec(e.frac), call: locDec(e.toCall), pot: locDec(e.pot), into: locDec(Math.round((e.pot - e.toCall) * 10) / 10), pos: posW(e.decision === 'fcr' ? e.heroIP : !!e.heroIP) };
-    var face = e.decision === 'fcr'
+    var ip = e.decision === 'fcr' ? e.heroIP : !!e.heroIP;
+    // With the names (a player before the seats lesson) the position is said in words on either tier: Pro's
+    // posW gives the letters IP/OOP, which the course never teaches (K8).
+    var fv = { vill: vp, hero: hp, to: fb && locDec(fb.to), frac: locDec(e.frac), call: locDec(e.toCall), pot: locDec(e.pot), into: locDec(Math.round((e.pot - e.toCall) * 10) / 10),
+      pos: nm ? tr(ip ? 'in position' : 'out of position') : posW(ip) };
+    // With the table up the bet goes "into" the plate's own number (K8): the pool's figure is rounded on its own
+    // and sat 0.1bb from the plate on 53 decisions, both on screen at once. The plate is the replay's pot at
+    // this decision (after ftAlign), in tenths of a big blind, drawn to one decimal as table.js draws it.
+    var plate = ftPlate(s);
+    if (plate != null) fv.into = locDec(plate);
+    var face = nm ? namedFace(e, fb, fv) : e.decision === 'fcr'
       ? (fb && fb.raise
           ? (e.frac ? tr('<b>{vill}</b> raises to <b>{to}bb</b> ({frac}×pot), <b>{call}bb</b> to call — you’re the <b>{hero}</b> ({pos}), pot {pot}bb with the raise in.', fv)
             : tr('<b>{vill}</b> raises to <b>{to}bb</b>, <b>{call}bb</b> to call — you’re the <b>{hero}</b> ({pos}), pot {pot}bb with the raise in.', fv))
@@ -1069,6 +1238,27 @@
       srow(trm('Preflop'), 'preflop') + srow(trm('Flop'), 'flop') + srow(trm('Turn'), 'turn') + (e.street === 'river' ? srow(trm('River'), 'river') : '') +
       // i18n: the street the decision is on, as a label, then what you face there: "<b>Flop:</b> SB bets 7bb into 19bb…"
       '<div style="margin-top:6px">' + tr('<b>{street}:</b> {text}', { street: streetCap(e.street), text: face }) + '</div>';
+  }
+  // The decision's line when the rows use the table's names (ftNames): the other player by name, and you
+  // by where you sit relative to them, since "you’re the BTN" is the code this view leaves out.
+  function namedFace(e, fb, fv) {
+    if (e.decision === 'fcr') {
+      if (fb && fb.raise) return e.frac
+        // i18n: Full hands before the seats lesson: {vill} the player's name at the table (Maya), {pos} "in position" or "out of position"
+        ? tr('<b>{vill}</b> raises to <b>{to}bb</b> ({frac}×pot), <b>{call}bb</b> to call — you’re {pos}, pot {pot}bb with the raise in.', fv)
+        // i18n: Full hands before the seats lesson: {vill} the player's name at the table (Maya), {pos} "in position" or "out of position"
+        : tr('<b>{vill}</b> raises to <b>{to}bb</b>, <b>{call}bb</b> to call — you’re {pos}, pot {pot}bb with the raise in.', fv);
+      return e.frac
+        // i18n: Full hands before the seats lesson: {vill} the player's name at the table (Maya), {pos} "in position" or "out of position"
+        ? tr('<b>{vill}</b> bets <b>{call}bb</b> into <b>{into}bb</b> ({frac}×pot) — you’re {pos}.', fv)
+        // i18n: Full hands before the seats lesson: {vill} the player's name at the table (Maya), {pos} "in position" or "out of position"
+        : tr('<b>{vill}</b> bets <b>{call}bb</b> into <b>{into}bb</b> — you’re {pos}.', fv);
+    }
+    return e.heroIP
+      // i18n: Full hands before the seats lesson: {vill} the player's name at the table (Maya), {pos} "in position"
+      ? tr('<b>{vill}</b> checks — you’re {pos}, pot {pot}bb.', fv)
+      // i18n: Full hands before the seats lesson: {pos} "out of position"
+      : tr('you’re <b>first to act</b> ({pos}), pot {pot}bb.', fv);
   }
 
   // ---- FULL HANDS: play one real hand decision-by-decision. Each decision is shaped
@@ -1094,6 +1284,509 @@
   }
   function handScenario() { return handAt(REAL_HANDS[rnd(REAL_HANDS.length)], 0); }
 
+  /* ---- FULL HANDS ON THE TABLE (2026-12, the owner: "simulators too with hands moving and chips
+     moving/animations during the full hand questions") ----
+     When the animated table is there (www/table.js: TableUI.poolReplay and play), a Full hand plays on
+     it, in #drillTable at the top of the spot's panel. A new hand plays from the blinds to the first
+     decision and holds there with You to act; Next plays from that decision, through what the real
+     player did, to the next one; the last answer plays the hand out to whoever took the pot. The rows
+     of words under it are the same rows as before (the exact record, and what the suites read).
+     - Nothing is answered blind (2026-12 review, walk-strategy-2): while the table is still playing towards
+       the decision the answers are dimmed and do not answer; a tap on them, or on the table, skips it to the
+       decision (your cards and that street's board on it), and then they answer. VoiceOver hears "Skip to
+       your turn" on each of them meanwhile.
+     - One way to play a hand everywhere (F2, 12-17): the table's own control row, as in a lesson and the warm-up:
+       Replay (the lead-up again, from the last decision), Back (one step), Play or Pause, Next (one step). Play and
+       Next wait at the decision: only an answer plays on past it. The action so far is the table's own line under
+       it (the drill's "Hand so far" and its speed and Skip buttons, #drillTableCtl, are gone).
+     - It is a picture of a recorded hand (BRIEF rule 4): the table draws bets and the pot as facts and
+       no stack; nothing here is stored, and a render writes nothing.
+     - No timer outlives its screen: leaving the tab or the Practice segment, the Pro screen opening,
+       a new hand, another mode and the page going to the background all settle or remove the table.
+     - Without TableUI (test_ui_smoke runs this file alone) none of it runs: ftSync returns at its
+       first line and every box is drawn as it always was. Flop, Turn and River spots have no table. */
+  var FT = { spot: null, hand: null, di: -1, rp: null, ctl: null, from: 0, to: 0, out: false, done: false, unseen: false, wired: false, lift: false };
+  function ftCan() { var T = window.TableUI; return !!(T && typeof T.poolReplay === 'function' && typeof T.play === 'function'); }
+  function ftIs(s) { return !!(s && s.real && s.hands && !s.loading && s.hand && s.e && typeof s.di === 'number'); }
+  function whereOf(c) { try { return c && typeof c.where === 'function' ? c.where() : null; } catch (e) { return null; } }
+  function ftWhere() { return whereOf(FT.ctl); }
+  function ftAlive() { var w = ftWhere(); return !!(w && w.alive); }
+  function ftPlaying() { var w = ftWhere(); return !!(w && w.alive && !w.held && !w.ended); }
+  // A Postflop spot's table (STL, below) on its way to the decision: Replay or Back took it off it.
+  function stPlaying() { var w = whereOf(STL.ctl); return !!(w && w.alive && !w.held && !w.ended); }
+  // The table is on its way to the decision on screen: the answers wait (ftWaitPaint), and a tap skips.
+  function ftWaiting() {
+    return !!(cur && ((FT.rp && FT.spot === cur && !FT.done && ftPlaying()) || (STL.ctl && STL.s === cur && !STL.done && stPlaying())));
+  }
+  // The answers' look and their spoken label follow ftWaiting. It sets attributes on the buttons already
+  // drawn, never their markup, so a focused button keeps its focus.
+  // Rewritten 2026-12-18 (the 18th round; the lead's look: "Decision 1 of 2 · You're out of position and act first · Check or
+  // bet?" with greyed buttons while the cards were still being dealt): while the table plays towards the decision the
+  // situation, the question and the answers are not drawn at all (#studyDrill.tblwait, table.css), only the table, its line
+  // and its controls; they come when the action reaches you. The answers stay in the page, marked ftwait, so a tap that
+  // reaches one (a keyboard, VoiceOver) still only skips to the decision.
+  function ftWaitPaint() {
+    var bt = $('drillBtns');
+    if (!bt) return;
+    var w = ftWaiting(), sd = $('studyDrill');
+    if (bt.classList && typeof bt.classList.toggle === 'function') bt.classList.toggle('ftwait', w);
+    if (sd && sd.classList && typeof sd.classList.toggle === 'function') sd.classList.toggle('tblwait', w);
+    var bs = typeof bt.querySelectorAll === 'function' ? bt.querySelectorAll('[data-a]') : [];
+    // i18n: VoiceOver, each answer button while the table is still playing up to your decision: a tap goes straight there
+    var say = tr('Skip to your turn');
+    for (var i = 0; i < (bs ? bs.length : 0); i++) {
+      var b = bs[i];
+      if (w) { if (b.setAttribute) b.setAttribute('aria-label', say); }
+      else if (b.removeAttribute && b.getAttribute && b.getAttribute('aria-label') === say) b.removeAttribute('aria-label');
+    }
+  }
+  // The replay is usable when it has one mark for each decision, in order, each inside the hand.
+  function ftGood(rp, hand) {
+    if (!rp || rp.error || !Array.isArray(rp.events) || !Array.isArray(rp.states) || !Array.isArray(rp.marks)) return false;
+    if (rp.marks.length !== hand.decisions.length || rp.states.length <= rp.events.length) return false;
+    for (var i = 0; i < rp.marks.length; i++) {
+      var m = rp.marks[i];
+      if (!(m >= 0 && m < rp.events.length) || (i && m <= rp.marks[i - 1])) return false;
+    }
+    return true;
+  }
+  // The pot plate says the pool's own figure. The replay adds up bets the pool rounded to a tenth of a big
+  // blind, so its pot drifts from the stored one by up to 0.3bb (map 06, trap 12): "Pot 5.1" over a line
+  // reading "pot 5bb". Each street's first decision gives the difference (its stored pot is every chip in
+  // the middle, the bet faced included), and the plate and the "bets go into the pot" line carry it from
+  // where that pot was gathered, on to the end if no later decision says otherwise. Display only.
+  function ftAlign(rp, hand) {
+    var sts = rp.states, evs = rp.events, shift = {};
+    hand.decisions.forEach(function (d, i) {
+      var at = rp.marks[i], st = sts[at];
+      if (!st || typeof d.pot !== 'number' || typeof st.pot !== 'number') return;
+      var diff = Math.round(d.pot * 10) - (typeof st.potTotal === 'number' ? st.potTotal : st.pot);
+      if (Math.abs(diff) > 5) return;
+      var j = at; while (j > 0 && sts[j - 1].pot === st.pot) j--;
+      if (!(j in shift)) shift[j] = diff;
+    });
+    var add = 0;
+    for (var k = 0; k < sts.length; k++) {
+      if (k in shift) add = shift[k];
+      if (add && sts[k].pot > 0 && sts[k].pot + add > 0) { sts[k].pot += add; if (typeof sts[k].potTotal === 'number') sts[k].potTotal += add; }
+      if (k > 0 && evs[k - 1] && evs[k - 1].t === 'collect') evs[k - 1].pot = sts[k].pot;
+    }
+    return rp;
+  }
+  // The spot on screen is a Full hand with its table up.
+  function ftUp() { return !!(FT.rp && cur && FT.spot === cur); }
+  // Spot s is the decision the table is up for: its answer's words follow the table's (K8: no amount won).
+  function ftOn(s) { return !!(s && FT.rp && FT.spot === s); }
+  // The number on the pot plate at s's decision, in big blinds to one decimal as table.js num() draws it, or
+  // null with no table up for s. The plate is the chips gathered in the middle: a bet still in front of its
+  // player is not in it, which is what "bets X into" means.
+  function ftPlate(s) {
+    if (!ftOn(s) || typeof s.di !== 'number' || !Array.isArray(FT.rp.marks)) return null;
+    var st = FT.rp.states[FT.rp.marks[s.di]], u = Number(FT.rp.unit) > 0 ? Number(FT.rp.unit) : 1;
+    if (!st || typeof st.pot !== 'number' || !(st.pot > 0)) return null;
+    return Math.round(st.pot / u * 10) / 10;
+  }
+  // The drill is where the player is looking: its window showing, the page in front.
+  // Rewritten 2026-12-15 (HOME3): the drill is the Drill window's (#tab-drill), and nothing folds it any more.
+  function ftShowing() {
+    var tab = document.getElementById('tab-drill'), sd = $('studyDrill');
+    return !(tab && tab.hidden) && !(sd && sd.hidden) && !document.hidden;
+  }
+  // Play events from..to of the hand on the table (to: the end of the hand when it is the last index), with the table's
+  // own control row. still: the table as it stands at `to` at once (a decision come back to, a hand dealt unseen); its
+  // Replay and Back still reach back to `from`.
+  function ftPlay(from, to, still) {
+    var T = window.TableUI, box = $('drillTable'), last = FT.rp.events.length;
+    FT.from = from; FT.to = to;
+    // brief: the line under the table in its short words (table.js briefGroups; the 18th round, the owner 12-18: "to cut more
+    // words as possible")
+    // focus: held at the decision, the folded seats go quiet (table.js; the 18th round's third pass, the owner: "when the
+    // spot/decision comes we can reduce more noise especially for simulation stuff")
+    var o = { from: from, brief: true, focus: true, onDone: function () { ftWaitPaint(); ftLift(); }, onCtl: ftWaitPaint };
+    if (to < last) o.to = to;
+    // Nine hands of the pool end all in before the river with no more cards on record: there the table can
+    // show no winner, so it turns up the two hands (both are known) as the last bets go in.
+    else if (FT.rp.unfinished) o.faces = 'all';
+    var c = null;
+    try { c = T.play(box, FT.rp, o); } catch (e) { c = null; }
+    FT.ctl = c;
+    if (!c) { ftOff(); return false; }
+    if (still && typeof c.skip === 'function') c.skip();   // no opening beat: it holds at once
+    ftWaitPaint();
+    return true;
+  }
+  // The table to where the hand has got to, at once: the decision (You to act), or the end of the hand. A Postflop
+  // spot's table, taken off its decision by Replay or Back, goes back to it.
+  function ftSettle() {
+    var c = FT && FT.ctl;
+    if (c && ftPlaying() && typeof c.skip === 'function') { try { c.skip(); } catch (e) { } }
+    if (STL.ctl && stPlaying() && typeof STL.ctl.skip === 'function') { try { STL.ctl.skip(); } catch (e) { } }
+    ftWaitPaint();
+  }
+  function ftOff() {
+    if (FT.ctl && typeof FT.ctl.destroy === 'function') { try { FT.ctl.destroy(); } catch (e) { } }
+    FT.ctl = null; FT.spot = null; FT.hand = null; FT.rp = null; FT.di = -1; FT.out = false; FT.done = false; FT.unseen = false; FT.lift = false;
+    stOff();                             // a Postflop spot's table goes with the box too (R2, below)
+    var box = $('drillTable');
+    if (box) { box.hidden = true; box.innerHTML = ''; box.className = ''; }
+    ftWaitPaint();
+  }
+  function ftWire() {
+    if (FT.wired) return;
+    FT.wired = true;
+    // A tap anywhere on the table while it plays to the decision is a skip, but on its own controls (they play, pause or
+    // step it: onCtl repaints the answers after each).
+    var tb = $('drillTable');
+    if (tb && typeof tb.addEventListener === 'function') tb.addEventListener('click', function (e) {
+      var t = e && e.target;
+      if (t && typeof t.closest === 'function' && t.closest('[data-tb]')) return;
+      if (ftWaiting()) ftSettle();
+    });
+    // Leaving the Drill window has no call into this file (the shell's showTab hides the section), so the section is
+    // watched; the page going to the background is too. StudyUI.leave() is the same thing, by name.
+    // Rewritten 2026-12-15 (HOME3): the section is the Drill window's, #tab-drill.
+    try {
+      var tab = document.getElementById('tab-drill');
+      if (tab && typeof MutationObserver === 'function') new MutationObserver(function () { if (tab.hidden) ftSettle(); }).observe(tab, { attributes: true, attributeFilter: ['hidden'] });
+      if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', function () { if (document.hidden) ftSettle(); });
+    } catch (e) { }
+  }
+  // Every draw of a spot comes through here first (renderScenario, renderMine): the table for a Full hand
+  // from the pool, no table for anything else. A spot is one of three things to the table: the one it
+  // already shows (drawn again: Pro arrived with it on screen), the next decision of the hand it is
+  // playing (Next), or a hand to start (a new deal from the blinds; a decision jumped to, as it stands).
+  function ftSync(s) {
+    if (!ftCan()) return;
+    var box = $('drillTable');
+    if (!box) return;
+    if (!ftIs(s)) { if (FT.rp || FT.ctl || !box.hidden) ftOff(); return; }
+    var same = !!FT.rp && FT.spot === s;
+    var next = !same && !!FT.rp && FT.hand === s.hand && !FT.out && s.di === FT.di + 1;
+    if (!same && !next) {
+      var rp = null;
+      try { rp = window.TableUI.poolReplay(s.hand); } catch (e) { rp = null; }
+      ftOff();
+      if (!ftGood(rp, s.hand) || !(s.di >= 0 && s.di < rp.marks.length)) return;   // a hand the table cannot replay keeps its rows of words alone
+      // From the seats lesson on, its players are their seats (UTG, HJ…), as the words under it name them (R2, tblRelabel).
+      FT.hand = s.hand; FT.rp = tblRelabel(ftAlign(rp, s.hand));
+    }
+    var m = FT.rp.marks, prev = FT.di;
+    ftWire();
+    box.hidden = false;
+    if (same && !FT.done && ftAlive()) { ftWaitPaint(); return; }
+    FT.spot = s; FT.di = s.di; FT.out = false; FT.done = false; box.className = 'fton';
+    // A hand dealt with nobody looking (the pool finished loading under another tab) plays nothing: the
+    // table is drawn at its decision, and the lead-up plays when Practice is next opened (ftRevive).
+    var unseen = !ftShowing();
+    FT.unseen = false;
+    if (next) { FT.unseen = unseen; ftPlay(m[prev], m[s.di], unseen); }
+    else if (s.di === 0 && !same) { FT.unseen = unseen; ftPlay(0, m[0], unseen); }
+    else ftPlay(s.di > 0 ? m[s.di - 1] : 0, m[s.di], true);
+  }
+  // The answer is in. A table still on its way jumps to the decision; after the last decision the hand
+  // plays out: what the real player did, the showdown or the fold, the pot to whoever took it.
+  function ftAnswered(s, last) {
+    if (!FT.rp || FT.spot !== s) return;
+    ftSettle();
+    FT.done = true;
+    ftWaitPaint();
+    var box = $('drillTable');
+    if (box) box.className = 'fton answered';
+    if (last) { FT.out = true; FT.lift = true; ftPlay(FT.rp.marks[s.di], FT.rp.events.length); }
+  }
+  // The last answer: the play-out happens on the table, so the table is what is in view while it plays (it
+  // went above the screen on a 568pt phone, the showdown and the award unseen: walkFullHands-5). Its top is
+  // brought to just under the header; Next is lifted clear of the tab bar once the hand has ended (ftLift).
+  // A play-out already over (nothing left to play) lifts Next at once, as any other answer does.
+  function ftInView() {
+    var box = $('drillTable'), hd = typeof document.querySelector === 'function' ? document.querySelector('header') : null;
+    if (!FT.lift || !box || box.hidden || !box.getBoundingClientRect || typeof window.scrollBy !== 'function') { FT.lift = false; keepNextInView(); return; }
+    var top = hd && hd.getBoundingClientRect ? hd.getBoundingClientRect().bottom : 0;
+    var d = box.getBoundingClientRect().top - (top + 8);
+    if (d < 0) window.scrollBy(0, Math.floor(d));
+  }
+  // The play-out has ended with the player looking: Next is lifted into reach now, once.
+  function ftLift() {
+    if (!FT.lift || !FT.out) return;
+    var w = ftWhere();
+    if (!w || !w.ended) return;
+    FT.lift = false;
+    if (ftShowing()) keepNextInView();
+  }
+  // Back on Practice: a hand dealt unseen plays its lead-up now, and a table that was stopped under it
+  // (Erase and restore reset the table module) is drawn again where the hand stands.
+  function ftRevive() {
+    stRevive();
+    if (!ftCan() || !FT.rp || !cur || cur !== FT.spot) return;
+    if (FT.unseen && ftShowing()) { FT.unseen = false; if (!FT.done) { ftPlay(FT.from, FT.to); return; } }
+    if (ftAlive()) return;
+    var m = FT.rp.marks, last = FT.rp.events.length;
+    if (FT.out) ftPlay(m[FT.di], last, true);
+    else ftPlay(FT.di > 0 ? m[FT.di - 1] : 0, m[FT.di], true);
+  }
+
+  /* ---- POSTFLOP ON THE TABLE, AND THE WORDS UNDER EVERY TABLE (the 12-17 round, R2; ROUND-2026-12-17 §3.3, §3.4) ----
+     The owner, 12-17: "the practice for flop/turn/river needs to be renamed to something clearer and can also follow the
+     full hands type style ui with the table". A Postflop spot (Flop, Turn, River) draws the table as well, held at the
+     decision: the spot is written as a hand of one decision (spotHand), replayed from the blinds (TableUI.poolReplay) and
+     played on the table straight to its decision, where it holds (stPlay), with the players at their seats, the button, the
+     folded seats, the board, the bets in front of their players, the pot and You lit to act. It is played as a Full hand is
+     (F2, 12-17: one way to play a hand everywhere): the table's own line under it is the action so far, and its own control
+     row (Replay, Back, Play or Pause, Next) plays the hand up to the decision again or steps through it; Play and Next wait at
+     the decision. Your two cards are drawn large under it (#drillHand), not on your seat, where they were a third of the size;
+     the board is the table's alone. The pot plate holds the pool's own pot, as a Full hand's does (ftAlign).
+     Under the table, for a Postflop spot and a Full hand alike (tblSpotHtml), the words are cut to what the decision needs:
+     the free hand's line and a Full hand's "Decision 2 of 5", small; one line for the situation (.dnow: the bet you face,
+     where you sit and your position); then the question ("Check or bet?", askOf) and the answers. The action before the
+     decision is the table's own line (F2: the drill's "Hand so far", .handsofar, said it a second time and is gone).
+     Names (BRIEF rule 7): before the seats lesson (seatsTaught: u7-l3, or u7's quiz passed) the table's people names (Maya,
+     Jon…); from it, and for a regular, the six-handed seat codes (UTG, HJ, CO, BTN, SB, BB), your own seat's plain name beside
+     its code in the situation line ("You’re on the button (BTN)"). The hero is You in every view. A Full hand's table takes
+     the same labels (tblRelabel), so its narration and the rows under it name the same players.
+     A table that calls a seat You shows no amount won or lost (K8, BRIEF rule 4): a Postflop answer says what the other
+     player held, as a Full hand's does. Without TableUI and Rules (test_ui_smoke runs this file alone) none of this runs, and
+     a spot is its rows of words as before. Drawing writes nothing; the table's memo is memory only. */
+  var TBL_CODE = { UTG: 'UTG', MP: 'HJ', CO: 'CO', BTN: 'BTN', SB: 'SB', BB: 'BB' };
+  // i18n: where you sit, inside "You’re {seat}, {pos}." under a practice table: the seat's plain name, then its code in brackets
+  var SEAT_AT = { UTG: trm('under the gun (UTG)'), MP: trm('in the hijack (HJ)'), CO: trm('in the cutoff (CO)'), BTN: trm('on the button (BTN)'), SB: trm('in the small blind (SB)'), BB: trm('in the big blind (BB)') };
+  var STL = { s: null, fig: null, ctl: null, done: false };
+  var SP_CAP = { flop: 'Flop', turn: 'Turn', river: 'River' }, SP_N = { flop: 3, turn: 4, river: 5 };
+  function stCan() { var Tb = window.TableUI, Ru = window.Rules; return !!(Tb && typeof Tb.play === 'function' && typeof Tb.poolReplay === 'function' && Ru && typeof Ru.fromPool === 'function' && !Ru._stub); }
+  function stIs(s) { return !!(s && s.real && !s.hands && !s.loading && !s.mine && s.e && Array.isArray(s.e.board) && s.e.line); }
+  // Spot s is on the still table now.
+  function stOn(s) { return !!(s && STL.s === s && STL.fig); }
+  // The spot on screen has a table under its words: a Full hand's, or a Postflop spot's.
+  function tblOn(s) { return ftOn(s) || stOn(s); }
+  // A pool spot as the pool writes a hand (realhands.json): its preflop line, then each street to the decision's in the tail,
+  // with the hero's own action after the line so the replay has a decision to stop at (a fold or a check, both always legal;
+  // the table holds just before it). The other player's cards are left out: the table never needs them.
+  function spotHand(e) {
+    var tail = [], prev = 0, sts = ['flop', 'turn', 'river'];
+    for (var i = 0; i < sts.length; i++) {
+      var st = sts[i], acts = String(e.line[st] || '');
+      if (st === e.street) { var me = e.heroPos + (e.decision === 'fcr' ? ' folds' : ' checks'); acts = acts ? acts + ' · ' + me : me; }
+      tail.push(SP_CAP[st] + ' (' + e.board.slice(prev, SP_N[st]).join('') + '): ' + acts);
+      prev = SP_N[st];
+      if (st === e.street) break;
+    }
+    return { id: e.id, heroPos: e.heroPos, villPos: e.villPos, heroCards: e.heroCards, villCards: '', bb: e.bb, tail: tail.join('  ·  '),
+      decisions: [{ street: e.street, board: e.board, line: e.line, pot: e.pot, toCall: e.toCall, decision: e.decision }] };
+  }
+  // A player as the drill's tables label them: You; before the seats lesson their name; from it the seat's code.
+  function tblLabel(nm, code) { return nm === 'You' ? 'You' : seatsTaught() ? (TBL_CODE[code] || code || nm) : nm; }
+  // A table state's players relabelled (a no-op before the seats lesson). codes: {name: pool seat}, Rules.fromPool's.
+  function tblRelabelState(st, codes) {
+    if (!st || !Array.isArray(st.names) || !codes) return st;
+    st.names = st.names.map(function (nm) { return tblLabel(nm, codes[nm]); });
+    if (Array.isArray(st.seats)) st.seats.forEach(function (q) { if (q && typeof q.name === 'string') q.name = tblLabel(q.name, codes[q.name]); });
+    return st;
+  }
+  // A Full hand's replay, every state, the same way (ftSync, once per hand): its narration names the players as its rows do.
+  function tblRelabel(rp) {
+    var codes = rp && rp.script && rp.script.pool && rp.script.pool.codes;
+    if (!codes || !seatsTaught() || !Array.isArray(rp.states)) return rp;
+    rp.states.forEach(function (st) { tblRelabelState(st, codes); });
+    return rp;
+  }
+  // The pool's seat → the label the table shows for it, the hero's "You". s: a Full hand with its table up, or a still spot.
+  function tblNames(s) {
+    var codes = ftOn(s) ? FT.rp.script && FT.rp.script.pool && FT.rp.script.pool.codes : stOn(s) ? STL.fig.codes : null;
+    if (!codes) return null;
+    var m = {};
+    Object.keys(codes).forEach(function (nm) { if (typeof codes[nm] === 'string') m[codes[nm]] = tblLabel(nm, codes[nm]); });
+    return m;
+  }
+  // The table for a Postflop spot: the spot's hand replayed from the blinds (relabelled, the pot aligned to the pool's), the event
+  // of its decision, and the state there; or null. Your cards are on the table, large beside your seat, as online (the 18th
+  // round's second pass; they were drawn large under it, R2).
+  function stFig(s) {
+    var Tb = window.TableUI, Ru = window.Rules, e = s.e;
+    try {
+      var hand = spotHand(e), rp = Tb.poolReplay(hand), sc = Ru.fromPool(hand);
+      if (!ftGood(rp, hand)) return null;
+      var at = rp.marks[0], st = rp.states[at];
+      if (!st || st.toAct !== 0 || !Array.isArray(st.seats) || st.names[0] !== 'You' || (st.board || []).join('') !== e.board.join('')) return null;
+      ftAlign(rp, hand);
+      tblRelabel(rp);
+      return { rp: rp, at: at, st: rp.states[at], codes: sc.pool.codes };
+    } catch (err) { return null; }
+  }
+  // The Postflop spot's hand on the table, held at its decision at once (no lead-up to wait for); its Replay plays the lead-up.
+  function stPlay(box) {
+    var c = null;
+    try { c = window.TableUI.play(box, STL.fig.rp, { from: 0, to: STL.fig.at, brief: true, focus: true, onDone: ftWaitPaint, onCtl: ftWaitPaint }); } catch (err) { c = null; }
+    STL.ctl = c;
+    if (c && typeof c.skip === 'function') c.skip();
+    return !!c;
+  }
+  function stOff() {
+    if (STL.ctl && typeof STL.ctl.destroy === 'function') { try { STL.ctl.destroy(); } catch (e) { } }
+    STL.ctl = null; STL.s = STL.fig = null; STL.done = false;
+  }
+  // Every draw of a spot comes through here after ftSync: the table for a Postflop spot, none for anything else (a Full
+  // hand's is ftSync's). Drawn again only for a new spot: a redraw of the same one (Pro arriving) leaves it.
+  function stSync(s) {
+    if (!stCan()) { STL.s = STL.fig = null; STL.ctl = null; return; }    // no table module: the boxes are never reached for
+    var box = $('drillTable');
+    if (!box || ftOn(s)) { STL.s = STL.fig = null; STL.ctl = null; return; }
+    var fig = stIs(s) ? (STL.s === s && STL.fig ? STL.fig : stFig(s)) : null;
+    if (!fig) {
+      var had = !!STL.fig;
+      stOff();
+      if (had && !FT.rp) { box.hidden = true; box.innerHTML = ''; box.className = ''; }
+      ftWaitPaint();
+      return;
+    }
+    var w = whereOf(STL.ctl);
+    if (STL.s === s && /\bston\b/.test(box.className || '') && !box.hidden && w && w.alive) return;
+    stOff();
+    STL.s = s; STL.fig = fig;
+    ftWire();
+    box.className = 'ston'; box.hidden = false;     // shown first: the line under it scrolls to its newest only when laid out
+    if (!stPlay(box)) { stOff(); box.hidden = true; box.innerHTML = ''; box.className = ''; return; }
+    ftWaitPaint();
+  }
+  // Back on Practice after the table module was reset (Erase, a restore): the spot's table is played again to its decision.
+  function stRevive() {
+    if (!stCan() || !STL.fig || !cur || cur !== STL.s) return;
+    var w = whereOf(STL.ctl), box = $('drillTable');
+    if ((w && w.alive) || !box) return;
+    stPlay(box);
+    ftWaitPaint();
+  }
+  // The spot is answered: the table back on its decision and marked so, as a Full hand's is (the words under it give their
+  // room to the verdict); its controls still replay the lead-up.
+  function stAnswered(s) {
+    var box = stOn(s) ? $('drillTable') : null;
+    if (!box) return;
+    ftSettle();
+    STL.done = true;
+    box.className = 'ston answered';
+    ftWaitPaint();
+  }
+  // In or out of position in words: tap-to-define before the seats lesson and on the free tier (§4b), plain on Pro after it.
+  function posWords(ip) {
+    var w = ip ? tr('in position') : tr('out of position');
+    return cardPro() && seatsTaught() ? esc(w) : T(ip ? 'IP' : 'OOP', w);
+  }
+  // The situation, one short line (the 18th round; the owner, 12-18: "the postflop stuff can try to simplify even more ... to
+  // cut more words as possible"): where you sit and your position, and facing a bet what it costs to call. Who bet, how much,
+  // who checked, the pot and that you act are the table's (each seat's tag, the middle, your "To act"), so the line no longer
+  // says them again ("Lee bets 4bb into 9bb.", "Lee checks to you.", "... and act first."). Amounts in big blinds.
+  function nowHtml(s, nmap) {
+    var e = s.e, ip = !!e.heroIP;
+    var seat = seatsTaught() && SEAT_AT[e.heroPos] ? tr(SEAT_AT[e.heroPos]) : '', pw = posWords(ip);
+    // i18n: under a practice table, where you sit: {seat} "on the button (BTN)", {pos} "in position" or "out of position"
+    var where = seat ? tr('You’re {seat}, {pos}.', { seat: seat, pos: pw })
+      // i18n: under a practice table before the seats lesson: {pos} "in position" or "out of position"
+      : tr('You’re {pos}.', { pos: pw });
+    if (e.decision !== 'fcr' || !(e.toCall > 0)) return where;
+    // i18n: under a practice table facing a bet or a raise: what it costs you to stay in, in big blinds ("4bb to call."); the
+    // bet itself is on the other player's tag on the table
+    return tr('<b>{call}bb</b> to call.', { call: locDec(e.toCall) }) + sentSp() + where;
+  }
+  // The words under a table: small lines first (the free hand's, a Full hand's decision count), then the situation. The action
+  // so far is the table's own line, just over them (F2: no second "Hand so far" here).
+  function tblSpotHtml(s) {
+    var nmap = tblNames(s) || {};
+    // i18n: a Full hand's place, small under the table: "Decision 2 of 5"
+    var meta = s.hands && s.hand ? '<div class="dmeta">' + esc(tr('Decision {i} of {n}', { i: s.di + 1, n: s.hand.decisions.length })) + '</div>' : '';
+    return tasteTag(s) + meta + '<div class="dnow">' + nowHtml(s, nmap) + '</div>';
+  }
+  // The question over the answers, as a sentence: "Check or bet?", "Fold, call, or raise?" (no slashes: R2).
+  function askOf(opts) {
+    var acts = (opts || []).map(function (o) { return o.act; }).join(), lab = (opts || []).map(function (o) { return o.label; });
+    // i18n: the question over a practice spot's answer buttons, one per set of buttons
+    if (acts === 'check,bet') return lab[0] === tr('Check back') ? tr('Check back or bet?') : tr('Check or bet?');
+    if (acts === 'fold,call') return tr('Fold or call?');
+    if (acts === 'fold,call,raise') return lab[2] === tr('Check-raise') ? tr('Fold, call, or check-raise?') : tr('Fold, call, or raise?');
+    // i18n: the question over a practice spot's answer buttons, any other set: {options} their labels, joined by commas
+    return tr('{options}?', { options: lab.join(', ') });
+  }
+
+  /* ---- PREFLOP ON THE TABLE (the 18th round's fourth pass; the owner, after the quiet decision view: "otherwise visual looks
+     clean and can use that for others now") ----
+     A preflop spot (the drill's, Today's hand's) drawn on the animated table as it stands at your decision, in the quiet view
+     (table.js opts.focus): the players still in, those still to act behind you, the blinds and every bet on its spot, the
+     button; the seats that folded before you empty. The action is written as a hand (the blinds, then each seat in turn) in
+     the model's own sizes (ranges.js: an open 2.5bb, 3 from the small blind; a 3-bet 3 times in position, 4 out of it; a
+     4-bet 2.2 times; more than the stack is all in), so the short line under the table says it ("Preflop: Maya raises 2.5").
+     Before the seats lesson the people are names (the one who acted Maya, then clockwise from your left, as Pics.spot names
+     them); from it, and for a regular, the seat codes. Today's hand keeps its names. A spot the model writes no sizes for
+     (a limp-reraise, a squeeze behind limpers) draws no table. Drawing writes nothing. */
+  var PF_SEATS = ['EP', 'MP', 'CO', 'BTN', 'SB', 'BB'];
+  var PF_NAMES = ['Maya', 'Jon', 'Priya', 'Sam', 'Lee'];
+  function pfIdx(p) { return PF_SEATS.indexOf(p === 'UTG' ? 'EP' : p === 'HJ' ? 'MP' : p); }
+  function pfFig(s) {
+    if (!s || typeof s !== 'object' || s.mine) return null;
+    var kind = s.kind, depth = Number(s.depth) > 0 ? Number(s.depth) : 100, steps = [], hero = -1, actor = -1;
+    var opn = function (i) { return i === 4 ? 3 : 2.5; };
+    var three = function (raiser, opener, base) { return Math.round(base * (ipVs(PF_SEATS[raiser], PF_SEATS[opener]) === 'ip' ? 3 : 4) * 10) / 10; };
+    var folds = function (a, b) { for (var k = a; k < b; k++) steps.push([k, 'fold']); };
+    if (kind === 'open') { hero = pfIdx(s.pos); folds(0, hero); }
+    else if (kind === 'calljam') { actor = pfIdx(s.pos); hero = 5; folds(0, actor); steps.push([actor, 'allin', depth]); folds(actor + 1, 5); }
+    else if (kind === 'vs') { actor = pfIdx(s.opener); hero = pfIdx(s.vseat); folds(0, actor); steps.push([actor, 'raise', opn(actor)]); folds(actor + 1, hero); }
+    else if (kind === 'squeeze' && !s.limped) {
+      actor = pfIdx(s.opener); hero = pfIdx(s.vseat); folds(0, actor); steps.push([actor, 'raise', opn(actor)]);
+      for (var q = actor + 1, n = Number(s.callers) || 1; q < hero; q++) { if (n > 0) { steps.push([q, 'call', opn(actor)]); n--; } else steps.push([q, 'fold']); }
+    } else if (kind === 'cold3b') {
+      var o = pfIdx(s.opener); actor = pfIdx(s.raiser); hero = pfIdx(s.vseat);
+      if (o < 0 || actor <= o || hero <= actor) return null;
+      folds(0, o); steps.push([o, 'raise', opn(o)]); folds(o + 1, actor); steps.push([actor, 'raise', three(actor, o, opn(o))]); folds(actor + 1, hero);
+    } else if (kind === 'vs3bet') {
+      hero = pfIdx(s.pos); actor = pfIdx(s.raiser);
+      if (actor <= hero) return null;
+      folds(0, hero); steps.push([hero, 'raise', opn(hero)]); folds(hero + 1, actor); steps.push([actor, 'raise', three(actor, hero, opn(hero))]); folds(actor + 1, 6);
+    } else if (kind === 'vs4bet') {
+      hero = pfIdx(s.vseat); actor = pfIdx(s.raiser);
+      if (actor < 0 || hero <= actor) return null;
+      var t3 = three(hero, actor, opn(actor));
+      folds(0, actor); steps.push([actor, 'raise', opn(actor)]); folds(actor + 1, hero); steps.push([hero, 'raise', t3]); folds(hero + 1, 6);
+      steps.push([actor, 'raise', Math.round(t3 * 2.2 * 10) / 10]);
+    } else if (kind === 'iso') { hero = pfIdx(s.pos); for (var li = 0, ln = Number(s.limpers) || 1; li < hero; li++) { if (li < ln) steps.push([li, 'call', 1]); else steps.push([li, 'fold']); } }
+    else if (kind === 'bbopt') { hero = 5; for (var bi = 0, bn = Number(s.limpers) || 1; bi < 5; bi++) { if (bi < bn) steps.push([bi, 'call', 1]); else steps.push([bi, 'fold']); } }
+    else return null;
+    if (hero < 0 || hero > 5) return null;
+    // who is who: You; before the seats lesson (and always on Today's hand) the one who acted is Maya, then the others clockwise
+    // from your left; from it, the seats' codes
+    var names = [], codes = !s.daily && seatsTaught(), rest = PF_NAMES.slice(1);
+    for (var k = 1; k < 6; k++) { var at = (hero + k) % 6; names[at] = codes ? TBL_CODE[PF_SEATS[at] === 'EP' ? 'UTG' : PF_SEATS[at]] : at === actor ? 'Maya' : (actor < 0 && k === 1 ? 'Maya' : rest.shift()); }
+    names[hero] = 'You';
+    if (!codes && actor >= 0) { var mi = names.indexOf('Maya'); if (mi >= 0 && mi !== actor) { names[mi] = names[actor]; names[actor] = 'Maya'; } }
+    var bet = [0, 0, 0, 0, 0.5, 1], folded = [false, false, false, false, false, false];
+    var log = [[names[4], 'sb', 0.5], [names[5], 'bb', 1]];
+    steps.forEach(function (st) {
+      var i = st[0], a = st[1], to = st[2];
+      if (a === 'fold') { folded[i] = true; log.push([names[i], 'fold']); return; }
+      if (to >= depth) { to = depth; a = 'allin'; }
+      bet[i] = to; log.push([names[i], a, to]);
+    });
+    var hole = [s.c1, s.c2].map(function (c) { return c ? String(c) : null; });
+    return {
+      names: names, button: 3, toAct: hero, board: [], pot: 0, log: log,
+      seats: names.map(function (nm, i) { return { name: nm, bet: bet[i], folded: folded[i], cards: i === hero ? hole : [null, null] }; })
+    };
+  }
+  // The spot on the table as markup (the quiet view, the short line under it), or '' with no table to draw.
+  function pfTable(s) {
+    var Tb = window.TableUI;
+    if (!Tb || typeof Tb.html !== 'function' || Tb._stub) return '';
+    var f = pfFig(s);
+    if (!f) return '';
+    try { return Tb.html(f, { focus: true, brief: true }) || ''; } catch (e) { return ''; }
+  }
+  // The drill's preflop spot on the table, in #drillTable (.pton), over its words; every other spot's table is ftSync's or
+  // stSync's, which have just cleared the box for this one.
+  var pfDrawn = false;   // the box holds a preflop table now (so a page with no table loaded never reaches for it: test_ui_smoke)
+  function pfSync(s) {
+    var h = s && s.mode === 'pf' && !s.real && !s.mine ? pfTable(s) : '';
+    if (!h && !pfDrawn) return;
+    var box = $('drillTable');
+    if (!box) return;
+    if (!h) { if (/\bpton\b/.test(box.className || '')) { box.hidden = true; box.innerHTML = ''; box.className = ''; } pfDrawn = false; return; }
+    box.className = 'pton'; box.hidden = false; box.innerHTML = h; pfDrawn = true;
+  }
+
   /* ---- YOUR HANDS ----
      The thing no tracker and no trainer does: replay a hand the player actually flagged and
      make them commit to a line again before showing what they did at the table. There is no
@@ -1110,10 +1803,27 @@
       return !h.sample && (h.flag || (h.review && !h.reviewed)) && h.action;
     });
   }
-  function mineScenario() {
+  // skip: the ids of hands to leave out (the replay's window asks each waiting hand once a visit: mineSeen, below).
+  function mineScenario(skip) {
     var pool = myReviewHands();
+    if (skip && skip.length) pool = pool.filter(function (h) { return skip.indexOf(h.id) < 0; });
     if (!pool.length) return null;
     return { mine: true, mode: 'mine', hand: pool[rnd(pool.length)], revealed: false };
+  }
+  // The replay's own window ("Your flagged hands", the home round; HOME3, after review). A visit, from the flagged tile's tap (or
+  // a guide's replay step) on, asks each waiting hand once: mineSeen holds the ids asked, in memory only. With every waiting
+  // hand asked, the window goes on as Raise or fold. It dealt the next hand other than the one just answered "when there is
+  // another", so with one flagged hand "Keep it flagged" dealt that hand again at once, under "Last time you chose: …" about an
+  // answer seconds old, and two hands went back and forth: the replay's point is the gap between cold judgement now and the
+  // judgement at the table.
+  var mineSeen = [];
+  // Whether a replayed spot's hand is still one to replay (myReviewHands: saved, flagged or waiting for review, its line
+  // written). Unflagged or marked reviewed elsewhere (History, the Hand window), deleted, or gone with a restore, it is never
+  // shown again (CLAUDE.md: never deal an already-reviewed hand back).
+  function mineLive(s) {
+    if (!s || !s.mine || !s.hand) return false;
+    var id = s.hand.id;
+    return myReviewHands().some(function (h) { return h.id === id; });
   }
   // The shorthand splits on "/" per street, with a "(board)" opening each postflop street.
   // Rendering it as a hand rather than a line of text is the point: your own hand should sit
@@ -1521,23 +2231,35 @@
       return '<div>' + esc(l) + (i === lines.length - 1 && cut ? ' <b class="gld">' + tr('← you’re here') + '</b>' : '') + '</div>';
     }).join('') + '<div class="mono minesh">' + esc(text) + (cut ? ' …' : '') + '</div></div>';
   }
+  // Before the seats lesson (seatsTaught: u7-l3, or u7's quiz at 80%, Unit 9's) the seat is said in plain words, with no code and
+  // no meaning to tap, as Charts' line under the grid says it (renderMetaFree) and History's row says it (seatShown): the
+  // replay, Practice's one way to the flagged hands since WP10, said "the button (BTN)" at every level (BRIEF rule 7; the
+  // wave-4 review). The Log's three early seats are one early seat here, as on Charts; on Pro too, until the lesson.
+  var MINE_PLAIN = { utg: 'EP', utg1: 'EP', lj: 'EP', hj: 'MP', mp: 'MP', co: 'CO', btn: 'BTN', sb: 'SB', bb: 'BB' };
   // Seat, stack, hole cards and the board dealt so far. Before the answer, the board stops at the
   // street of the decision: a run-out after an all-in is part of what happened, not of the question.
   function mineHandHtml(h, board, plainRb, curSym) {
     var stack = h.eff ? (h.game === 'mtt' ? h.eff + 'bb' : curSym + h.eff) : '';
-    var seat = MINE_SEAT[String(h.pos || '').toLowerCase().replace('+', '')];
+    var key = String(h.pos || '').toLowerCase().replace('+', ''), seat = MINE_SEAT[key];
+    var words = Object.prototype.hasOwnProperty.call(MINE_PLAIN, key) && !seatsTaught() ? SEAT_WORD[MINE_PLAIN[key]] : '';
     // A seat the Log doesn't name (an old or imported hand) still gets the plain stack words.
-    return (h.pos ? '<div class="minepos">' + (plainRb && seat
+    return (h.pos ? '<div class="minepos">' + (words
+      ? (key !== 'btn' ? tr('You’re in <b>{seat}</b>', { seat: esc(words) }) : tr('You’re on <b>{seat}</b>', { seat: esc(words) }))
+      : plainRb && seat
       ? (seat[0] === 'in ' ? tr('You’re in <b>{seat}</b>', { seat: T(seat[1], seat[2]) }) : seat[0] === 'on ' ? tr('You’re on <b>{seat}</b>', { seat: T(seat[1], seat[2]) })
         : tr('You’re <b>{seat}</b>', { seat: T(seat[1], seat[2]) }))
       : tr('You’re the <b>{seat}</b>', { seat: esc(String(h.pos).toUpperCase()) })) +
       // i18n: {stack}: an effective stack size, e.g. "$300" or "40bb"
       (stack ? ' · ' + (plainRb ? T('eff', tr('{stack} stacks', { stack: stack })) : tr('{stack} effective', { stack: esc(stack) })) : '') + '</div>' : '') +
-      (h.c1 && h.c2 ? holeHtml(h.c1, h.c2) : '') +
-      (board.length ? '<div class="bdlab">' + tr('Board') + '</div><div class="board">' + board.map(cardHtml).join('') + '</div>' : '');
+      (h.c1 && h.c2 ? dHole(h.c1, h.c2) : '') +
+      (board.length ? '<div class="bdlab">' + tr('Board') + '</div><div class="board">' + dBoard(board) + '</div>' : '');
   }
   function renderMine(spot) {
     if (spot) cur = spot;                 // tests drive this directly; newScenario sets cur first
+    ftSync(cur);                          // a hand of your own has no table
+    stSync(cur);
+    $('drillSpot').className = '';
+    bare = false;                         // drawn now: dCard says again whether it had PT (cardsAgain)
     var h = cur.hand;
     drillTipNow = false;
     resetFb();
@@ -1679,10 +2401,38 @@
 
   var RANKS_HI = 'AKQJT98765432';
   // Hole cards higher rank first, the way the hand is named: 'A6s' read with the 6 on the left.
-  function holeHtml(a, b) {
-    var hi = RANKS_HI.indexOf(String(a)[0]) <= RANKS_HI.indexOf(String(b)[0]);
-    return '<div class="hole">' + cardHtml(hi ? a : b) + cardHtml(hi ? b : a) + '</div>';
+  function holeHtml(a, b, card) {
+    var hi = RANKS_HI.indexOf(String(a)[0]) <= RANKS_HI.indexOf(String(b)[0]), f = card || cardHtml;
+    return '<div class="hole">' + f(hi ? a : b) + f(hi ? b : a) + '</div>';
   }
+  // The drill's hand row (#drillHand) draws the app's own card, one rank over one drawn suit (PT.card,
+  // ptui.js; 2026-12 review, design-13): the same deck as the course and the table on the same screen.
+  // ptui.js loads after this file, so a draw before it (a cold boot onto Practice) draws the old card (cardHtml) until
+  // cardsAgain, below. Home's Today's hand (holeHtml through dailyView) is app-home's to change, not this.
+  // Sizes: the hole cards 46 wide, the board 36 (five and an arrow fit a 320pt phone); table.css makes both
+  // smaller on a short screen.
+  // bare: the spot on screen was drawn with the old card (renderScenario and renderMine clear it as they draw).
+  var bare = false;
+  function dCard(w) {
+    return function (c) {
+      var pt = window.PT;
+      if (pt && typeof pt.card === 'function') return pt.card(c, w, 'ring');
+      bare = true;
+      return cardHtml(c);
+    };
+  }
+  // A launch onto Practice deals the drill's first spot as this file loads, before ptui.js, and nothing drew it again: since
+  // WP10 put the drill right under Today's hand for a regular and an install with no level, their first screen showed two
+  // decks, the card in PT.card over a spot in the 1.2 card, until the next spot (the wave-4 review). Once PT is in (the
+  // boot's second draw, afterLoad, runs StudyUI.render) the same spot is drawn again as it stands: no new deal, nothing
+  // written, and never over an answer (its verdict stays as it was).
+  function cardsAgain() {
+    var pt = window.PT;
+    if (!bare || !initOnce.done || !cur || !pt || typeof pt.card !== 'function' || !$('drillFb').hidden) return;
+    if (cur.mine) renderMine(); else renderScenario();
+  }
+  function dHole(a, b) { return holeHtml(a, b, dCard(46)); }
+  function dBoard(cards) { return cards.map(dCard(36)).join(''); }
   // Next is tapped at the bottom of a long feedback block; on a short phone the new spot's
   // opening lines were left scrolled up under the header. Bring the panel back to its top.
   // The other way round too: on a 320pt phone, with the free strip and the flagged-hands card
@@ -1691,19 +2441,52 @@
   // A mode chip or a filter deals through here too, and so does a pool that finishes loading under
   // the first Flop or Full hands spot (DRILL-1). A drill that isn't on screen (another tab, Cards)
   // has no layout box, and is left alone.
-  function keepSpotInView() {
+  function keepSpotInView() { spotInView(); tipInView(); }
+  function spotInView() {
     var sp = $('drillSpot'), p = sp && sp.closest ? sp.closest('.panel') : null;
     if (!p || !p.getBoundingClientRect || !p.scrollIntoView || p.offsetParent === null) return;
     var hd = typeof document.querySelector === 'function' ? document.querySelector('header') : null;
     var top = hd && hd.getBoundingClientRect ? hd.getBoundingClientRect().bottom : 0;
     var pt = p.getBoundingClientRect().top;
-    if (pt < top) { p.scrollIntoView({ block: 'start' }); return; }
-    var nav = typeof document.querySelector === 'function' ? document.querySelector('nav') : null, bt = $('drillBtns');
+    // With a Full hand's table up (ftUp) the answers win, as Next does below: the table takes the room the
+    // big cards had, and on a 568pt phone a long line under it (the free hand's tag, a raise's four
+    // lines) left the answers under the tab bar with the cap holding the panel's top at the header.
+    // There the table's top edge goes under the header by what is missing, and no further.
+    // An answered spot has no buttons: its verdict and Next stand in their place. Coming back to Practice
+    // from another tab landed at the top with Next hand (or See the turn) under the tab bar (2026-12 review,
+    // walk-regular-4): the same lift Next gets after an answer.
+    var bt = $('drillBtns'), fb = $('drillFb'), answered = !!(bt && bt.hidden && fb && !fb.hidden);
+    var table = ftUp() || stOn(cur);       // a Postflop spot's still table too (R2)
+    if (pt < top) { p.scrollIntoView({ block: 'start' }); if (!table && !answered) return; pt = p.getBoundingClientRect().top; }
+    if (answered) { keepNextInView(); return; }
+    var nav = typeof document.querySelector === 'function' ? document.querySelector('nav') : null;
     if (!nav || !nav.getBoundingClientRect || !bt || bt.hidden || !bt.getBoundingClientRect || typeof window.scrollBy !== 'function') return;
     var navTop = nav.getBoundingClientRect().top;
     if (!navTop) return;                                  // tab bar hidden (keyboard up)
-    var d = Math.min(bt.getBoundingClientRect().bottom - (navTop - 8), pt - top - 8);
+    var lift = bt.getBoundingClientRect().bottom - (navTop - 8);
+    var d = table ? lift : Math.min(lift, pt - top - 8);
     if (d > 0) window.scrollBy(0, Math.ceil(d));
+  }
+  // The drill's first-use tip sits under the answers. The lift above brings the answers clear and left the tip's Got it
+  // under the tab bar: at 390x844 a tap on its lower half opened another tab (2026-12 re-check, shellGuides2-3,
+  // shellPractice3-1, R22). So the tip is lifted too, Got it 8px above the tab bar, never so far that the drill's own panel,
+  // the spot being answered, goes above the header's bottom. No tip, or a drill not on screen (another screen): nothing
+  // moves here.
+  // Rewritten 2026-12-15 (HOME3): the learner's fold row it could also stop at went with the fold; the panel is the cap for
+  // everyone, as it already was for a regular.
+  function tipInView() {
+    var tip = $('drillTip'), sp = $('drillSpot'), anchor = sp && sp.closest ? sp.closest('.panel') : null;
+    if (!tip || tip.hidden || !anchor || tip.offsetParent === null || !tip.getBoundingClientRect || !anchor.getBoundingClientRect ||
+      typeof window.scrollBy !== 'function' || typeof document.querySelector !== 'function') return;
+    var hd = document.querySelector('header'), nav = document.querySelector('nav');
+    if (!nav || !nav.getBoundingClientRect) return;
+    var navTop = nav.getBoundingClientRect().top;
+    if (!navTop) return;                                  // tab bar hidden (keyboard up)
+    var top = hd && hd.getBoundingClientRect ? hd.getBoundingClientRect().bottom : 0;
+    var okb = typeof tip.querySelector === 'function' ? tip.querySelector('[data-tipok]') : null;
+    var bottom = Math.max(tip.getBoundingClientRect().bottom, okb && okb.getBoundingClientRect ? okb.getBoundingClientRect().bottom : 0);
+    var d = Math.min(Math.ceil(bottom - (navTop - 8)), Math.floor(anchor.getBoundingClientRect().top - top));
+    if (d > 0) window.scrollBy(0, d);
   }
   // After an answer, the verdict and its reason take the buttons' place, and Next hand landed under
   // the tab bar: on an SE after every spot, on a 6.1" phone after a small-blind spot's longer reason
@@ -1740,10 +2523,24 @@
   function onNext(ev) { if (settled(ev)) nextSpot(); }
   function newScenario() {
     if (pendingChain) { cur = pendingChain; pendingChain = null; renderScenario(); return; }
+    // The replay's own window ("Your flagged hands", the home round): the next of the player's flagged hands not yet asked this
+    // visit (mineSeen, above). With every waiting hand asked, or none left (each marked reviewed), the drill goes on as Raise or
+    // fold, its window named for it, and that first spot is never a flagged hand (the one just put away could come straight
+    // back at the rotation's one in six).
+    // Rewritten 2026-12-15 (HOME3, after review): it left out only the hand just answered, and only when another waited.
+    var leftMine = false;
+    if (group === 'mine') {
+      var nextMine = mineScenario(mineSeen);
+      if (nextMine) { mineSeen.push(nextMine.hand.id); cur = nextMine; renderMine(); return; }
+      setGroup('pf');
+      if (mode !== 'pf') mode = 'pf';
+      renderModeSel(); paintHead();
+      leftMine = true;
+    }
     // While today's free hand is open, an after-the-flop chip deals it, never a flagged hand in its
     // place (about one tap in six did, under a chip reading "1 free today": Sm1, the 1.2 release
     // walk). Preflop and "Replay one now" still deal the flagged hands.
-    if (!(TASTE_MODES[mode] && tasteOpen()) && Math.random() < MINE_RATE) {
+    if (!leftMine && !(TASTE_MODES[mode] && tasteOpen()) && Math.random() < MINE_RATE) {
       var mineSpot = mineScenario();
       if (mineSpot) { cur = mineSpot; renderMine(); return; }
     }
@@ -1775,7 +2572,8 @@
   function resetFb() { $('drillBtns').hidden = false; $('drillFb').hidden = true; $('drillFb').innerHTML = ''; paintLock(); paintDrillTip(); }
   /* ---- Practice's tip (1.2.1, the beginner pass §0 and §3) ----
      For someone with no graded practice answers of their own, a free first-in spot draws its count
-     ("4 players act after you") in the accent, rings the answer buttons (.tiplit) and says, in the page
+     ("4 players act after you") in bold ink, marks the answer row (.tiplit, which draws nothing since the owner dropped
+     the ring on 2026-12-11: ROUND-2026-12-10 WP14) and says, in the page
      under them: "The fewer players left to act after you, the more hands you can play." with Got it.
      The first answer or Got it retires it. Whether it shows is the app shell's call (app-ui tipDue: the
      player's own rows, prefs.tips, nothing on screen that rules a tip out); this file only draws it,
@@ -1785,6 +2583,10 @@
     return !!s && s.mode === 'pf' && !!s.free && !s.daily && !s.chained && !s.mine && s.kind === 'open' && !!SEAT_AFTER[s.pos] &&
       !cardPro() && typeof window.tipDue === 'function' && !!window.tipDue('drill');
   }
+  // One tip on a screen (1.2.1). The drill's waited while Today's hand's own tip was on its card, which sat over the drill on
+  // the same tab (the WP10 review: a fresh install showed both, each ringed, each with its Got it).
+  // Rewritten 2026-12-15 (HOME3): the drill is a window of its own, and Today's hand is never on its screen, so neither tip
+  // waits for the other; each shows on its own screen.
   function paintDrillTip() {
     var box = $('drillTip'), b = $('drillBtns'), on = drillTipNow && $('drillFb').hidden && typeof window.tipLine === 'function';
     var cls = String(b.className || '').replace(/(^|\s)tiplit(?=\s|$)/g, '').trim();
@@ -1813,24 +2615,32 @@
   function freeSpotNo(n) { return tr('Free re-raise (3-bet) spot {n} of today’s {max}', { n: n, max: FREE_3BET_DAY }); }
   function freeCount(n) { return tr('{n} of {max} free re-raise (3-bet) spots used today', { n: n, max: FREE_3BET_DAY }); }
   function chainTag(s) { return s.chained ? ' <span class="rep">' + tr('↪ same hand, next decision') + '</span>' : ''; }
-  // The days the day's free re-raise spots have run out on, once there are MILESTONE_AT.capDays of them
-  // (app-core; 3 standalone), else 0.
-  function capDays() {
-    var D = window.Dealer, days = D && D.daysAtThreeBetCap ? D.daysAtThreeBetCap(myDrills()) : 0;
-    var at = typeof MILESTONE_AT !== 'undefined' && MILESTONE_AT && MILESTONE_AT.capDays ? MILESTONE_AT.capDays : 3;
-    return days >= at ? days : 0;
-  }
-  // What is free, in one line under the stats; once capDays() has days, it says so instead (LAUNCH_PLAN §3).
-  function freeNote() {
-    var days = capDays();
-    return days ? tr('You’ve used all {perDay} free re-raise (3-bet) spots on {days} different days. Unlimited is Pro.', { perDay: FREE_3BET_DAY, days: days })
-      : tr('Preflop is free, plus one after-the-flop hand a day.');
-  }
+  // The free tier's line under the stats ("Preflop is free, plus one after-the-flop hand a day. See Pro", or once the
+  // day's free re-raise spots had run out on three days, that) went in the calm round (CALM-2026-12-11 §5.2): the locked
+  // street chips say what is Pro, each dealing a preview whose answers open the pitch, and the slot's milestone card
+  // (app-home.js cap3) says the re-raise days. freeNote and capDays went with it.
   // Free spots speak plain (LAUNCH_PLAN §2, §4b); Pro keeps the terse header below.
   // A replay repeats the SPOT (seat, depth, situation) a miss was stored for, with a new hand
   // dealt near the line (addMiss keeps no cards), so it never claims the hand is a repeat.
-  function pfSpotFree(s) {
+  // short (Practice's own Preflop; Today's hand keeps the long words): the 18th round, the owner 12-18: "if everyone folds
+  // (action folds to you in the sb) etc. to cut more words as possible". "Folds to you on the button · 2 act after you" for
+  // "Everyone folds to you · you’re on the button · only the 2 blinds act after you"; a re-raise spot says where you sit after
+  // the flop in two words ("You’re out of position.").
+  function pfSpotFree(s, short) {
     var rep = s.replay ? ' &nbsp;<span class="rep">' + tr('↻ a spot you missed before (same seat, new cards)') + '</span>' : '';
+    if (s.kind === 'open' && short) {
+      var sv = { seat: seatTerm(s.pos) };
+      // i18n: Practice's Preflop, first in: everyone before you folded, and where you sit, in words, tappable for its meaning ("Folds to you in the cutoff"). The first seat: nobody before you has raised ("No raise yet, you’re in an early seat")
+      var lead = s.pos === 'EP' ? tr('No raise yet, you’re <b>in {seat}</b>', sv) : s.pos === 'BTN' ? tr('Folds to you <b>on {seat}</b>', sv) : tr('Folds to you <b>in {seat}</b>', sv);
+      var left = SEAT_LEFT[s.pos] ? ' · ' + (drillTipNow && s === cur ? '<b class="tipc">' + SEAT_LEFT[s.pos] + '</b>' : SEAT_LEFT[s.pos]) : '';
+      return lead + left + (s.depth === 100 ? '' : ' · <b>' + T('bb', trn('{n} big blind', '{n} big blinds', s.depth)) + '</b>') +
+        (s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth) ? tr(', with a big-blind ante (one extra big blind in the pot)') : '') + rep;
+    }
+    if (s.kind !== 'open' && short) {
+      return tr('You raised from <b>{seat}</b>; <b>{raiser}</b> re-raised (3-bet).', { seat: SEAT_WORD[s.pos], raiser: seatTerm(s.raiser) }) + sentSp() +
+        tr('You’re {pos}.', { pos: posWords(s.pos3 === 'ip') }) + chainTag(s) +
+        (cardPro() || s.daily ? '' : '<div class="fctr">' + freeSpotNo(Math.min(threeBetsToday() + 1, FREE_3BET_DAY)) + '</div>');
+    }
     if (s.kind === 'open') {
       // The first seat plays like UTG or like the lojack (SEAT_CODE), so "first to act" would be
       // true at one table and not the other; "nobody has raised yet" is true at both.
@@ -1846,7 +2656,7 @@
       var ante = tr(', with a big-blind ante (one extra big blind in the pot)');
       var after = SEAT_AFTER[s.pos] ? ' · ' + (drillTipNow && s === cur ? '<b class="tipc">' + SEAT_AFTER[s.pos] + '</b>' : SEAT_AFTER[s.pos]) : '';
       return first + ' · ' + youreAt(s.pos) + after +
-        (s.depth === 100 ? '' : ' · <b>' + T('bb', trn('{n} big blind', '{n} big blinds', s.depth)) + '</b>') + (s.pos === 'SB' && s.depth >= 20 ? ante : '') + rep;
+        (s.depth === 100 ? '' : ' · <b>' + T('bb', trn('{n} big blind', '{n} big blinds', s.depth)) + '</b>') + (s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth) ? ante : '') + rep;
     }
     // vs3bet: you opened, a seat behind re-raised. At 100bb this is a 4-bet decision. The seat
     // that re-raised is new on this screen, so it carries its meaning; yours was named a spot ago.
@@ -1860,28 +2670,31 @@
   }
   // The seat names (poker.js POS_NAME) are nouns without an article, so a sentence needs one:
   // "you’re in the hijack (HJ)", "from an early (UTG–LJ)" read wrong (review SB-5).
-  function inSeat(p) { return p === 'BTN' ? tr('you’re on the <b>button</b>') : p === 'EP' ? tr('you’re in an <b>early seat (UTG–LJ)</b>') : tr('you’re in the <b>{seat}</b>', { seat: P.POS_NAME[p] }); }
-  function fromSeat(p) { return p === 'EP' ? tr('from an <b>early seat (UTG–LJ)</b>') : tr('from the <b>{seat}</b>', { seat: P.POS_NAME[p] }); }
+  // HOME3: before the seats lesson the seat is its noun (posName), and seatWords drops the early seat's bracketed code.
+  function inSeat(p, s) { return p === 'BTN' ? tr('you’re on the <b>button</b>') : p === 'EP' ? tr('you’re in an <b>early seat (UTG–LJ)</b>') : tr('you’re in the <b>{seat}</b>', { seat: posName(p, s) }); }
+  function fromSeat(p, s) { return p === 'EP' ? tr('from an <b>early seat (UTG–LJ)</b>') : tr('from the <b>{seat}</b>', { seat: posName(p, s) }); }
   // The Pro header: terse, the regulars' terms (IP/OOP stay as written).
   function pfSpot(s) {
-    if (s.free) return pfSpotFree(s);
+    if (s.free) return pfSpotFree(s, !s.daily);
     var rep = s.replay ? ' &nbsp;<span class="rep">' + tr('↻ missed spot, new cards') + '</span>' : '';
     var v = { depth: s.depth, pos: s.pos3 === 'ip' ? 'IP' : 'OOP', hero: sc(s.vseat || s.blind || '?') };
-    if (s.kind === 'open') return tr('Folded to you · <b>{seat}</b> · <b>{depth}bb</b>', { seat: P.POS_NAME[s.pos], depth: s.depth }) + (s.pos === 'SB' && s.depth >= 20 ? ' · ' + tr('big-blind ante') : '') + rep;
-    if (s.kind === 'iso') return trn('<b>{n} limper</b> · {where} · <b>{depth}bb</b>', '<b>{n} limpers</b> · {where} · <b>{depth}bb</b>', s.limpers, { where: inSeat(s.pos), depth: s.depth }) + rep;
+    if (s.kind === 'open') return tr('Folded to you · <b>{seat}</b> · <b>{depth}bb</b>', { seat: posName(s.pos, s), depth: s.depth }) + (s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth) ? ' · ' + tr('big-blind ante') : '') + rep;
+    if (s.kind === 'iso') return trn('<b>{n} limper</b> · {where} · <b>{depth}bb</b>', '<b>{n} limpers</b> · {where} · <b>{depth}bb</b>', s.limpers, { where: inSeat(s.pos, s), depth: s.depth }) + rep;
     if (s.kind === 'bbopt') return trn('<b>{n} limper</b>, then it folds to you in the <b>BB</b> · <b>{depth}bb</b>', '<b>{n} limpers</b>, then it folds to you in the <b>BB</b> · <b>{depth}bb</b>', s.limpers, v) + rep;
-    if (s.kind === 'limpRR') return trn('You iso’d <b>{n} limper</b> {from}, a limper <b>limp-reraises</b> · <b>{depth}bb</b>', 'You iso’d <b>{n} limpers</b> {from}, a limper <b>limp-reraises</b> · <b>{depth}bb</b>', s.limpers, { from: fromSeat(s.pos), depth: s.depth }) + rep;
-    if (s.kind === 'vs') return tr('<b>{opener}</b> opens · <b>{depth}bb</b> · you’re the <b>{hero}</b>', { opener: cap1(P.POS_NAME[s.opener]), depth: s.depth, hero: v.hero }) + rep;
-    if (s.kind === 'calljam') return tr('<b>{seat}</b> jams <b>{depth}bb</b> · you’re the <b>BB</b>', { seat: cap1(P.POS_NAME[s.pos]), depth: s.depth }) + rep;
+    if (s.kind === 'limpRR') return trn('You iso’d <b>{n} limper</b> {from}, a limper <b>limp-reraises</b> · <b>{depth}bb</b>', 'You iso’d <b>{n} limpers</b> {from}, a limper <b>limp-reraises</b> · <b>{depth}bb</b>', s.limpers, { from: fromSeat(s.pos, s), depth: s.depth }) + rep;
+    if (s.kind === 'vs') return tr('<b>{opener}</b> opens · <b>{depth}bb</b> · you’re the <b>{hero}</b>', { opener: cap1(posName(s.opener, s)), depth: s.depth, hero: v.hero }) + rep;
+    if (s.kind === 'calljam') return tr('<b>{seat}</b> jams <b>{depth}bb</b> · you’re the <b>BB</b>', { seat: cap1(posName(s.pos, s)), depth: s.depth }) + rep;
     if (s.kind === 'squeeze'){
-      if (s.limped) return trn('<b>{n}</b> limp, <b>{opener}</b> raises · <b>{depth}bb</b> · you’re the <b>{hero}</b>', '<b>{n}</b> limps, <b>{opener}</b> raises · <b>{depth}bb</b> · you’re the <b>{hero}</b>', s.callers, { opener: P.POS_NAME[s.opener], depth: s.depth, hero: sc(s.vseat || '?') }) + rep;
+      if (s.limped) return trn('<b>{n}</b> limp, <b>{opener}</b> raises · <b>{depth}bb</b> · you’re the <b>{hero}</b>', '<b>{n}</b> limps, <b>{opener}</b> raises · <b>{depth}bb</b> · you’re the <b>{hero}</b>', s.callers, { opener: posName(s.opener, s), depth: s.depth, hero: sc(s.vseat || '?') }) + rep;
       // i18n: "(closing)": the big blind acts last, closing the action
-      return trn('<b>{opener}</b> opens, <b>{n}</b> call · <b>{depth}bb</b> · you’re the <b>{hero}</b>', '<b>{opener}</b> opens, <b>{n}</b> calls · <b>{depth}bb</b> · you’re the <b>{hero}</b>', s.callers, { opener: cap1(P.POS_NAME[s.opener]), depth: s.depth, hero: sc(s.vseat || '?') }) + (s.vseat === 'BB' ? ' ' + tr('(closing)') : '') + rep;
+      return trn('<b>{opener}</b> opens, <b>{n}</b> call · <b>{depth}bb</b> · you’re the <b>{hero}</b>', '<b>{opener}</b> opens, <b>{n}</b> calls · <b>{depth}bb</b> · you’re the <b>{hero}</b>', s.callers, { opener: cap1(posName(s.opener, s)), depth: s.depth, hero: sc(s.vseat || '?') }) + (s.vseat === 'BB' ? ' ' + tr('(closing)') : '') + rep;
     }
-    if (s.kind === 'cold3b') return tr('<b>{opener}</b> opens, <b>{raiser}</b> 3-bets · <b>{depth}bb</b> · you’re the <b>{hero}</b>', { opener: cap1(P.POS_NAME[s.opener]), raiser: sc(s.raiser || '?'), depth: s.depth, hero: sc(s.vseat || '?') }) + rep;
-    if (s.kind === 'vs4bet') return tr('You 3-bet from the <b>{hero}</b>, <b>{raiser}</b> 4-bets (you’re {pos}) · <b>{depth}bb</b>', { hero: sc(s.vseat || '?'), raiser: P.POS_NAME[s.raiser], pos: v.pos, depth: s.depth }) + chainTag(s) + rep;
-    return tr('You open {from}, <b>{raiser}</b> 3-bets (you’re {pos}) · <b>{depth}bb</b>', { from: fromSeat(s.pos), raiser: sc(s.raiser || '?'), pos: v.pos, depth: s.depth }) + chainTag(s) + rep;  // vs3bet
+    if (s.kind === 'cold3b') return tr('<b>{opener}</b> opens, <b>{raiser}</b> 3-bets · <b>{depth}bb</b> · you’re the <b>{hero}</b>', { opener: cap1(posName(s.opener, s)), raiser: sc(s.raiser || '?'), depth: s.depth, hero: sc(s.vseat || '?') }) + rep;
+    if (s.kind === 'vs4bet') return tr('You 3-bet from the <b>{hero}</b>, <b>{raiser}</b> 4-bets (you’re {pos}) · <b>{depth}bb</b>', { hero: sc(s.vseat || '?'), raiser: posName(s.raiser, s), pos: v.pos, depth: s.depth }) + chainTag(s) + rep;
+    return tr('You open {from}, <b>{raiser}</b> 3-bets (you’re {pos}) · <b>{depth}bb</b>', { from: fromSeat(s.pos, s), raiser: sc(s.raiser || '?'), pos: v.pos, depth: s.depth }) + chainTag(s) + rep;  // vs3bet
   }
+  // The small blind's first-in chart at this depth is the solve's (raise or fold), not the simpler raise / limp / fold one.
+  function sbSolved(depth) { return !!(P.solvedAt && P.solvedAt(depth)); }
   // The question and the answer buttons for a preflop spot. The drill writes them into #drillQ and
   // #drillBtns; Home's daily hand into its own card. One copy of the words.
   function pfAsk(s) {
@@ -1890,7 +2703,9 @@
       btns: fold + '<button class="act call" data-a="call">' + tr('Call') + '</button>' };
     if (s.kind === 'bbopt') return { q: tr('Check or raise?'), cls: '',                 // BB option: free check or raise (never fold)
       btns: '<button class="act fold" data-a="check">' + tr('Check') + '</button><button class="act raise" data-a="raise">' + tr('Raise') + '</button>' };
-    if (s.kind === 'open' && s.pos === 'SB' && s.depth >= 20) return {             // SB folded-to: raise / limp / fold
+    // The small blind folded to: raise, limp or fold on the simpler charts (20 and 30bb); at 50 and 100bb raise or fold, as
+    // the solve plays it (it never limps first in; the 12-17 round, F1).
+    if (s.kind === 'open' && s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth)) return {             // SB folded-to: raise / limp / fold
       q: s.free ? tr('Raise, limp (just call the big blind), or fold?') : tr('Raise, limp, or fold?'), cls: 'three',
       // i18n: "Limp": just call the big blind instead of raising
       btns: fold + '<button class="act call" data-a="limp">' + tr('Limp') + '</button><button class="act raise" data-a="open">' + tr('Raise') + '</button>' };
@@ -1909,14 +2724,20 @@
   // i18n: board labels, the streets in lowercase
   function boardHtml(bl) {
     return bl.length === 5
-      ? '<div class="bdlab">' + tr('flop · turn · river') + '</div><div class="board">' + bl.map(cardHtml).join('') + '</div>'
+      ? '<div class="bdlab">' + tr('flop · turn · river') + '</div><div class="board">' + dBoard(bl) + '</div>'
       : bl.length === 4
-        ? '<div class="bdlab">' + tr('flop · turn') + '</div><div class="board">' + bl.slice(0, 3).map(cardHtml).join('') + '<span class="tsep">→</span>' + cardHtml(bl[3]) + '</div>'
-        : '<div class="bdlab">' + tr('flop') + '</div><div class="board">' + bl.map(cardHtml).join('') + '</div>';
+        ? '<div class="bdlab">' + tr('flop · turn') + '</div><div class="board">' + dBoard(bl.slice(0, 3)) + '<span class="tsep">→</span>' + dBoard([bl[3]]) + '</div>'
+        : '<div class="bdlab">' + tr('flop') + '</div><div class="board">' + dBoard(bl) + '</div>';
   }
   function renderScenario() {
     var s = cur;
+    ftSync(s);                             // a Full hand plays on the table
+    stSync(s);                             // a Postflop spot is held on it (R2)
+    pfSync(s);                             // a preflop spot is drawn on it as it stands at your decision (the fourth pass)
+    bare = false;                          // drawn now: dCard says again whether it had PT (cardsAgain)
     drillTipNow = drillTipWanted(s);       // before pfSpot draws the count
+    // The words under a table are cut down (tblSpotHtml); #drillSpot says which kind it holds, for its look (index.html .tview).
+    $('drillSpot').className = s.real && !s.loading && tblOn(s) ? 'tview' : '';
     if (s.real) {
       resetFb();
       if (s.loading) {
@@ -1924,20 +2745,22 @@
         $('drillSpot').innerHTML = le ? '<span class="bad">' + tr('Couldn’t load real hands.') + '</span> <span class="dim">' + tr('Reopen the app to try again.') + '</span>' : '<span class="dim">' + tr('Loading real hands…') + '</span>';
         $('drillHand').innerHTML = ''; $('drillQ').textContent = ''; $('drillBtns').innerHTML = ''; return;
       }
-      $('drillSpot').innerHTML = postSpotHtml(s);
-      var bdR = boardHtml(s.e.board);
-      $('drillHand').innerHTML = holeHtml(s.hole[0], s.hole[1]) + bdR;
-      // i18n: the answer buttons, asked as a question: {options} is their labels joined by " / " ("Fold / Call / Raise")
-      $('drillQ').textContent = tr('{options}?', { options: s.options.map(function (o) { return o.label; }).join(' / ') });
+      $('drillSpot').innerHTML = seatWords(postSpotHtml(s), s);
+      // On the still table the board is the table's: your two cards alone, large, under it (R2).
+      var bdR = stOn(s) ? '' : boardHtml(s.e.board);
+      $('drillHand').innerHTML = dHole(s.hole[0], s.hole[1]) + bdR;
+      // Rewritten 2026-12-17 (R2): the question as a sentence, "Fold, call, or raise?", where it was "Fold / Call / Raise?".
+      $('drillQ').textContent = askOf(s.options);
       $('drillBtns').className = s.options.length === 3 ? 'three' : '';
       $('drillBtns').innerHTML = optBtns(s.options);
+      ftWaitPaint();                       // a Full hand's answers wait while its table plays to the decision
       return;
     }
     if (s.mode === 'pf') {
-      $('drillSpot').innerHTML = pfSpot(s);
+      $('drillSpot').innerHTML = seatWords(pfSpot(s), s);
       // Wrapped like every other mode's hole cards — bare, the two cards stacked one
       // above the other in the column layout.
-      $('drillHand').innerHTML = holeHtml(s.c1, s.c2);
+      $('drillHand').innerHTML = dHole(s.c1, s.c2);
       // The question and the buttons are pfAsk's, shared with Home's daily hand.
       var ask = pfAsk(s);
       $('drillQ').textContent = ask.q; $('drillBtns').className = ask.cls; $('drillBtns').innerHTML = ask.btns;
@@ -1945,20 +2768,19 @@
       var street = s.variant === 'turn' ? tr('Turn — one card to come') : tr('Flop — villain is all-in, two cards come');
       $('drillSpot').innerHTML = tr('<b>{street}</b> · pot <b>${pot}</b> · bets <b>${bet}</b>', { street: street, pot: s.pot, bet: s.bet }) +
         '<button id="oddsTog" class="minitog">' + (oddsHard ? tr('🔍 spot-it-yourself') : tr('name shown')) + '</button>';
-      $('drillHand').innerHTML = holeHtml(s.hole[0], s.hole[1]) +
-        '<div class="bdlab">' + tr('board') + '</div><div class="board">' + s.board.map(cardHtml).join('') + '</div>' +
+      $('drillHand').innerHTML = dHole(s.hole[0], s.hole[1]) +
+        '<div class="bdlab">' + tr('board') + '</div><div class="board">' + dBoard(s.board) + '</div>' +
         '<div class="drawname' + (oddsHard ? ' dim' : '') + '">' + (oddsHard ? tr('what’s your draw &amp; equity?') : tr('you have a {draw}', { draw: esc(s.name) })) + '</div>';
       $('drillQ').textContent = tr('Call or fold?');
       $('drillBtns').className = '';
       $('drillBtns').innerHTML = '<button class="act fold" data-a="fold">' + tr('Fold') + '</button><button class="act call" data-a="call">' + tr('Call') + '</button>';
       $('oddsTog').onclick = function () { oddsHard = !oddsHard; stats.oddsHard = oddsHard; saveStats(); renderScenario(); };
     } else {
-      $('drillSpot').innerHTML = postSpotHtml(s);
+      $('drillSpot').innerHTML = seatWords(postSpotHtml(s), s);
       var bd = boardHtml(s.board);
-      $('drillHand').innerHTML = holeHtml(s.hole[0], s.hole[1]) + bd;
+      $('drillHand').innerHTML = dHole(s.hole[0], s.hole[1]) + bd;
       var opts = s.fn.options;
-      // i18n: the answer buttons, asked as a question: {options} is their labels joined by " / " ("Check / Bet")
-      $('drillQ').textContent = tr('{options}?', { options: opts.map(function (o) { return o.label; }).join(' / ') });
+      $('drillQ').textContent = askOf(opts);
       $('drillBtns').className = opts.length === 3 ? 'three' : '';
       $('drillBtns').innerHTML = optBtns(opts);
     }
@@ -1967,7 +2789,9 @@
   // An after-the-flop spot's header: the free taste's line (tasteTag), then a real hand's rows or the
   // synthetic spot's sentence, in the tier's words (posW, seatW, the stack). refreshTier draws it
   // again when Pro arrives with a spot on screen (C10).
+  // With a table up (a Full hand's, or a Postflop spot's still one) the words under it are tblSpotHtml's (R2).
   function postSpotHtml(s) {
+    if (s.real && !s.loading && tblOn(s)) return tblSpotHtml(s);
     return tasteTag(s) + (!s.real ? cbetSpot(s) : s.hands
       ? realSpotHtml(s, tr('Play-through · decision {i}/{n} · {street}', { i: s.di + 1, n: s.hand.decisions.length, street: streetLc(s.e.street) }))
       : realSpotHtml(s));
@@ -1975,7 +2799,8 @@
   // The synthetic postflop spots' header (the offline fallback). {bet} in these sentences is the bet
   // phrase below with its leading space, or nothing when there is no bet.
   function cbetSpot(s) {
-    var hero = sc(s.heroSeat), vill = sc(s.villSeat), pot3 = s.potType === '3bet';
+    // HOME3: before the seats lesson your own seat reads "from the cutoff" ("You open from the cutoff, …"); seatWords does the rest.
+    var hero = wordsOn(s) && SEAT_NOUN[s.heroSeat] ? tr('from the <b>{seat}</b>', { seat: tr(SEAT_NOUN[s.heroSeat]) }) : sc(s.heroSeat), vill = sc(s.villSeat), pot3 = s.potType === '3bet';
     if (s.multiway) {
       var cs = (s.callers || []).map(function (c) { return sc(c); }).join(' + ');
       // postflop order is SB→BB→EP→…→BTN: players earlier than hero act FIRST and
@@ -2042,12 +2867,100 @@
   var VERB_LC = { squeeze: trm('squeeze'), '4-bet': trm('4-bet'), jam: trm('jam'), '5-bet jam': trm('5-bet jam'), raise: trm('raise'), '3-bet': trm('3-bet'), call: trm('call'),
     '4-bet jam': trm('4-bet jam'), '3-bet jam': trm('3-bet jam') };
   function lcw(w) { return VERB_LC[w] ? tr(VERB_LC[w]) : w; }
+
+  /* ---- Grading from the solve (the 12-17 round, F1) ----
+     Where the solve (www/ranges.js) covers the spot, poker.js's evaluators return its frequencies (v.solve, v.freq), and
+     the drill grades them by one rule (poker.js): right at 30% or more or the most frequent play, close at 10% to 30%, not
+     this time under 10%. First in at 100 and 50bb (the small blind too: the solve never limps), facing one open, and
+     facing a 3-bet after you opened. Every other spot keeps the simpler tables, below. */
+  function solveEvalOf(s) {
+    if (!P.solvedAt || !P.solvedAt(s.depth)) return null;
+    var v = s.kind === 'open' ? P.openEval(s.pos, s.depth, s.label)
+      : s.kind === 'vs' ? (s.blind ? P.blindVsEval(s.blind, s.depth, s.opener, s.label) : P.vsEval(s.depth, s.opener, s.label, s.vseat))
+        : s.kind === 'vs3bet' ? P.vs3betEval(s.depth, s.pos3, s.label, s.pos, s.raiser) : null;
+    return v && v.solve ? v : null;
+  }
+  // A play in the third person, for the reason's sentences: "the solver raises it", "3-bets", "calls", "folds". Free says
+  // a 4-bet in words ("raises again").
+  // i18n: what the solver does with a hand, in the third person, filling "the solver {a} it 40% of the time": raises, 3-bets (re-raises), 4-bets (raises again), calls, folds
+  var SOLVE_V3 = { Raise: trm('raises'), '3-bet': trm('3-bets'), '4-bet': trm('4-bets'), Jam: trm('goes all-in with'), call: trm('calls'), fold: trm('folds') };
+  function solveVerb(s, k, free) {
+    if (k !== 'raise') return tr(SOLVE_V3[k]);
+    var w = aggrInfo(s).w;
+    // i18n: what the solver does with a hand facing a re-raise, in words: raises again (4-bets)
+    if (free && w === W_4BET) return tr('raises again');
+    return tr(SOLVE_V3[w] || SOLVE_V3.Raise);
+  }
+  // "A mixed hand: the solver raises it 40% of the time and folds the rest." Every play it takes, most often first; null
+  // for a hand that is not mixed (no other play 10% of the time or more).
+  function solveMixLine(s, F, free) {
+    if (!P.solveMixed(F)) return null;
+    var parts = ['raise', 'call', 'fold'].filter(function (k) { return Math.round(F[k] * 100) > 0; }).sort(function (x, y) { return F[y] - F[x]; });
+    // The solver, tappable on free for its meaning (the jargon rule); Pro keeps the word.
+    var v = { solver: free ? T('solver', tr('solver')) : tr('solver'), a: solveVerb(s, parts[0], free), p: Math.round(F[parts[0]] * 100) };
+    if (parts.length === 2) { v.b = solveVerb(s, parts[1], free);
+      // i18n: the reason under a mixed hand: {solver} "solver"; {a} and {b} plays in the third person ("raises", "folds"); {p} a whole percent
+      return tr('A mixed hand: the {solver} {a} it {p}% of the time and {b} the rest.', v); }
+    v.b = solveVerb(s, parts[1], free); v.q = Math.round(F[parts[1]] * 100); v.c = solveVerb(s, parts[2], free);
+    // i18n: the reason under a hand mixed three ways: {a}, {b} and {c} plays in the third person ("raises", "calls", "folds"); {p} and {q} whole percents
+    return tr('A mixed hand: the {solver} {a} it {p}% of the time, {b} it {q}% and {c} the rest.', v);
+  }
+  function gradeSolve(s, a, v) {
+    var ai = aggrInfo(s), F = v.freq, act = a === 'open' || a === 'threebet' ? 'raise' : a;
+    var top = P.solveTop(F), gr = P.solveGrade(F, act), btn = function (k) { return k === 'raise' ? (s.kind === 'open' ? 'open' : 'threebet') : k; };
+    // The owner's live-fold call (poker.js vs3betEval): in position at 100bb, folding one of those hands is close, never wrong.
+    if (v.liveFold && act === 'fold' && gr === 'wrong') gr = 'close';
+    var word = { open: ai.w, threebet: ai.w, call: trm('Call'), fold: trm('Fold') };
+    // A right answer is its own ideal (a mixed hand's less frequent play at 30% or more is right, and the head says ✓ to it);
+    // a close or a wrong one names the solve's most frequent play.
+    var ideal = gr === 'right' ? a : btn(top), free = !!s.free, mix = solveMixLine(s, F, free);
+    var g = { right: gr !== 'wrong', marginal: gr === 'close', idealAct: ideal, idealWord: word[ideal] || word[btn(top)], solve: true, freq: F };
+    var pc = function (x) { return Math.round(x * 100); };
+    if (s.kind === 'open') {
+      var t = pc(v.t);
+      if (free) {
+        var seatWhy = (top === 'fold' ? SEAT_WHY_FOLD : SEAT_WHY)[s.pos];
+        g.plainHead = mix || (top === 'raise' ? tr('The chart raises this hand from here (about {p}% of hands).', { p: t })
+          : tr('The chart folds this hand from here (it raises about {p}% of hands).', { p: t }));
+        g.why = !s.daily && seatWhy ? '<span class="fbreason">' + seatWhy + '</span>' : '';
+        return g;
+      }
+      // i18n: the reason for a first-in answer on Pro: {a} what the solver does ("raises", "folds"), {hand} hand notation (A5s)
+      g.why = (mix || tr('The solver {a} {hand} here.', { a: solveVerb(s, top, false), hand: esc(s.label) })) + ' <span class="dim">' +
+        // i18n: after a first-in answer on Pro: {t} the share of all hands the solver raises from this seat
+        tr('From this seat the solver raises ~{t}% of hands.', { t: t }) + '</span>';
+      return g;
+    }
+    var sh = { tb: pc(v.tb), c: pc(v.call - v.tb) };
+    if (s.kind === 'vs3bet') {
+      if (free) {
+        g.plainHead = mix || (top === 'raise' ? tr('The chart raises again (4-bets) with this hand.') : top === 'call' ? tr('The chart calls the 3-bet with this hand.') : tr('The chart folds this hand to the 3-bet.'));
+        // i18n: the reason under the free re-raise spot: {tb} and {c} shares of the hands you raised first from this seat
+        g.why = tr('Of the hands you raise from here, the chart raises again with about {tb}% against this re-raise, calls with about {c}% and folds the rest.', sh) +
+          (v.liveFold ? ' <span class="dim">' + v.liveFold + '</span>' : '');
+        return g;
+      }
+      sh.a = solveVerb(s, 'raise', false);
+      g.why = (mix || tr('The solver {a} {hand} here.', { a: solveVerb(s, top, false), hand: esc(s.label) })) + ' <span class="dim">' +
+        // i18n: after a facing-a-3-bet answer on Pro: {a} the raise in the third person ("4-bets"); {tb} and {c} shares of the hands you opened
+        tr('Of the hands you opened, the solver {a} ~{tb}% and calls ~{c}%.', sh) + '</span>' + (v.liveFold ? ' <span class="dim">' + v.liveFold + '</span>' : '');
+      return g;
+    }
+    // Facing one open (Pro only): the hand, then the range (the header over it names both seats).
+    sh.a = solveVerb(s, 'raise', false);
+    g.why = (mix || tr('The solver {a} {hand} here.', { a: solveVerb(s, top, false), hand: esc(s.label) })) + ' <span class="dim">' +
+      // i18n: after a facing-a-raise answer on Pro: {a} the re-raise in the third person ("3-bets"); {tb} and {c} shares of all hands
+      tr('Facing this open the solver {a} ~{tb}% of hands and calls ~{c}%.', sh) + '</span>';
+    return g;
+  }
   function gradePF(s, a) {
+    var sv = solveEvalOf(s);
+    if (sv) return gradeSolve(s, a, sv);
     if (s.kind === 'calljam') {
       var cv = P.callEval(s.pos, s.depth, s.label);     // graded vs the NAMED seat's jam range
       var cAct = cv.in ? 'call' : 'fold';
       var evTxt = cv.ev != null ? tr('Nash call EV {ev}bb', { ev: (cv.ev > 0 ? '+' : '') + cv.ev.toFixed(2) }) : tr('{hand} vs ~top {p}%', { hand: esc(s.label), p: (cv.t * 100).toFixed(0) });
-      var jv = { ev: evTxt, seat: P.POS_NAME[s.pos], depth: s.depth, p: Math.round((window.NASH && window.NASH.jamPct[s.depth] ? window.NASH.jamPct[s.depth][s.pos] : 0)) };
+      var jv = { ev: evTxt, seat: posName(s.pos, s), depth: s.depth, p: Math.round((window.NASH && window.NASH.jamPct[s.depth] ? window.NASH.jamPct[s.depth][s.pos] : 0)) };
       return {
         right: cv.marginal || a === cAct, marginal: cv.marginal, idealAct: cAct, idealWord: cAct === 'call' ? trm('Call') : trm('Fold'), verb: 'Nash',
         // "an early (UTG–LJ)", "a cutoff": the seat names' article, in English by the seat.
@@ -2067,7 +2980,7 @@
           ' <span class="dim">' + tr('In the BB you have a <b>free check</b> — raise your value + a few bluffs to attack the capped limpers and deny the free flop, check the rest. The only mistake is raising too wide (you don’t need fold equity when checking is free) or never raising at all.') + '</span>'
       };
     }
-    if (s.kind === 'open' && s.pos === 'SB' && s.depth >= 20) {   // SB folded-to: raise / limp / fold (ante VPIP)
+    if (s.kind === 'open' && s.pos === 'SB' && s.depth >= 20) {   // SB folded-to at 20 and 30bb: raise / limp / fold (ante VPIP); 50 and 100bb are the solve's, above
       var sb = P.sbEval(s.depth, s.label);
       var sbIdeal = sb.action === 'raise' ? 'open' : sb.action;   // map to button action
       var sbAcc = [sbIdeal];
@@ -2106,7 +3019,7 @@
       var ev = s.kind === 'open' ? P.openEval(s.pos, s.depth, s.label) : P.isoEval(s.pos, s.depth, s.label);
       var correct = ev.in ? 'open' : 'fold';
       if (ev.ev != null) {                                     // 10bb first-in: Nash-solved jam
-        var nv = { ev: (ev.ev > 0 ? '+' : '') + ev.ev.toFixed(2), seat: P.POS_NAME[s.pos], depth: s.depth, p: (ev.t * 100).toFixed(0) };
+        var nv = { ev: (ev.ev > 0 ? '+' : '') + ev.ev.toFixed(2), seat: posName(s.pos, s), depth: s.depth, p: (ev.t * 100).toFixed(0) };
         return {
           right: ev.marginal || a === correct, marginal: ev.marginal, idealAct: correct, idealWord: correct === 'open' ? ai.w : trm('Fold'), verb: 'Nash',
           why: s.pos === 'EP'
@@ -2135,7 +3048,7 @@
       var isoNote = s.kind === 'iso'
         ? ' <span class="dim">' + tr('This wide iso assumes a <b>capped</b> limper (no premiums — the usual weak limp). It’s the right default vs the field. <b>Adjust vs good limpers</b> who limp a <b>polarized</b> range: they limp-reraise (limp-3-bet) their monsters to trap your wide iso, and flat their speculative hands to outplay you postflop. The counter: iso a touch tighter / more for value vs a known limp-reraiser, and <b>respect the limp-reraise</b> — it’s badly underbluffed even by decent players. Mix in over-limping yourself to stop being so readable.') + '</span>'
         : '';
-      var ov = { hand: esc(s.label), p: (ev.p * 100).toFixed(0), t: (ev.t * 100).toFixed(0), seat: P.POS_NAME[s.pos] };
+      var ov = { hand: esc(s.label), p: (ev.p * 100).toFixed(0), t: (ev.t * 100).toFixed(0), seat: posName(s.pos, s) };
       return {
         right: ev.marginal || a === correct, marginal: ev.marginal, idealAct: correct, idealWord: correct === 'open' ? ai.w : trm('Fold'),
         why: (s.kind === 'iso'
@@ -2144,8 +3057,9 @@
       };
     }
     var v = s.kind === 'vs' ? (s.blind ? P.blindVsEval(s.blind, s.depth, s.opener, s.label) : P.vsEval(s.depth, s.opener, s.label))
+      // A raise over limpers is graded like facing an open, on the simpler tables: the solve covers no limped pot.
       : s.kind === 'squeeze' ? (s.limped
-          ? ((s.vseat === 'SB' || s.vseat === 'BB') ? P.blindVsEval(s.vseat, s.depth, s.opener, s.label) : P.vsEval(s.depth, s.opener, s.label))
+          ? ((s.vseat === 'SB' || s.vseat === 'BB') ? P.blindVsEvalTables(s.vseat, s.depth, s.opener, s.label) : P.vsEvalTables(s.depth, s.opener, s.label))
           : P.squeezeEval(s.depth, isEarly(s.opener) ? 'early' : 'late', s.label, s.vseat, s.callers))
         : (s.kind === 'cold3b' || s.kind === 'limpRR') ? P.cold3bEval(s.depth, s.label, s.kind)
           : s.kind === 'vs4bet' ? P.vs4betEval(s.depth, s.pos3, s.label)
@@ -2230,8 +3144,8 @@
         : s.kind === 'vs' && s.vseat ? ' ' + tr('In the field (no discount, players behind) you continue tighter than the blinds.')
           : s.kind === 'cold3b' ? ' ' + (warCall ? tr('An open AND a 3-bet in front of you = two shown ranges — only the nutted tier continues cold: the pairs that call are {pairs}.', wv)
             : tr('An open AND a 3-bet in front of you = two shown ranges — only the nutted tier continues cold.'))
-          : s.kind === 'vs4bet' ? ' ' + (warCall ? tr('Facing a 4-bet at {depth}bb: jam {jam} (and AK), call {pairs} (the set-mine tier), release AQs and prettier-than-they-look hands.', wv)
-            : tr('Facing a 4-bet at {depth}bb: jam {jam} (and AK), no flatting this short, release AQs and prettier-than-they-look hands.', wv))
+          : s.kind === 'vs4bet' ? ' ' + (warCall ? tr('Facing a 4-bet at {depth}bb: jam {jam} (and AK), call {pairs} (the set-mine tier), fold AQs and the hands that look better than they are.', wv)
+            : tr('Facing a 4-bet at {depth}bb: jam {jam} (and AK), no flatting this short, fold AQs and the hands that look better than they are.', wv))
           : s.kind === 'limpRR' ? ' ' + (warCall ? tr('A limper who limp-reraises shows up with a NUTTED range (AA/KK/AK mostly) — limp-3-bet bluffs barely exist, even from decent players. 4-bet only your premiums, call {pairs} (the set-mine tier), fold the rest — and never hero-call light here.', wv)
             : tr('A limper who limp-reraises shows up with a NUTTED range (AA/KK/AK mostly) — limp-3-bet bluffs barely exist, even from decent players. 4-bet only your premiums, fold the rest — and never hero-call light here.')) : '';
     if (s.kind === 'squeeze' && s.limped){
@@ -2414,13 +3328,16 @@
   // each prints once: that opening clause dim with its numbers bold, then the rest. A check-or-bet
   // decision adds the calling-range equity to it when the sentence doesn't already say it. The
   // feedback used to lead with a short "eq 90% · …" copy of the same clause (the Mac's a5dab85, 1).
-  function engWhy(e) {
+  function engWhy(e, nm) {
     // Split the shown sentence (a translation keeps every ' — '); the test below reads the English.
     var en = e.engine || {}, w = String(en.why || ''), wt = String(pool(w)), i = wt.indexOf(' — ');
     var head = i > 0 ? wt.slice(0, i) : '', rest = i > 0 ? wt.slice(i + 3) : wt;
     // A reason whose stored words contradict the spot on screen is printed right (spotWords).
     var j = w.indexOf(' — '), fixed = j > 0 ? spotWords(e, w.slice(j + 3)) : null;
     if (fixed != null) rest = fixed;
+    // With the table's names (nm, K8) nobody is "the villain": 22 of the pool's English reasons say "the villain’s
+    // line"; the seven catalogs already say "the opponent's", so only the English is reworded.
+    if (nm) rest = rest.replace(/\bthe villain’s\b/g, 'their');
     // The engine's sentence is the pool's (English data); the calling-range figure is ours.
     if (en.eqCall != null && e.decision === 'cb' && !/calling range/.test(w)) head += (head ? ' · ' : '') + tr('vs the calling range {p}%', { p: en.eqCall });
     return (head ? '<span class="dim">' + esc(head).replace(/(\d+%)/g, '<b>$1</b>') + '</span> — ' : '') + esc(rest);
@@ -2485,8 +3402,10 @@
   // The pools write a street's cards as codes ("Flop (2cJsKc): …"); they print as cards, the way
   // "villain had K♦A♠" beside them does (the Mac's a5dab85, 2). The tail is the pool's line
   // (English data): its actions and street names are put in words as they are shown (lineWords).
-  function tailHtml(t) {
-    return esc(lineWords(seatTxt(t))).replace(/\(((?:[2-9TJQKA][cdhs])+)\)/g, function (m, cs) { return cs.match(/../g).map(cardHtml).join(''); });
+  // nm (Full hands on the table before the seats lesson, ftNames): the players as the rows and the table name
+  // them, the codes left as the pool wrote them for the map to find, as realSpotHtml's row() does (K8).
+  function tailHtml(t, nm) {
+    return esc(nm ? lineWords(t, nm) : lineWords(seatTxt(t))).replace(/\(((?:[2-9TJQKA][cdhs])+)\)/g, function (m, cs) { return cs.match(/../g).map(cardHtml).join(''); });
   }
   // The engine's answer as the spot can be played: facing an all-in its raise is a call, and
   // nothing endorses a raise.
@@ -2509,8 +3428,10 @@
     return { match: match, close: close, r: match ? 'right' : close ? 'mix' : 'wrong',
       cls: match ? 'good' : close ? 'mix' : 'bad',
       // i18n: {ideal} and {you} are poker actions in lowercase (check, bet, fold, call, raise)
-      head: match ? tr('✓ You matched the engine — <b>{ideal}</b>', hv)
-        : close ? tr('≈ Close — the engine leans <b>{ideal}</b>, your {you} is fine', hv)
+      // Rewritten 2026-12-17 (R2, the voice rules: no dash flourishes): "✓ You matched the engine — call", "≈ Close — the engine
+      // leans call, your raise is fine".
+      head: match ? tr('✓ Same as the engine: <b>{ideal}</b>', hv)
+        : close ? tr('≈ Close. The engine leans <b>{ideal}</b>; your {you} is fine too.', hv)
         : tr('✗ Engine’s take: <b>{ideal}</b> <span class="dim">(you chose {you})</span>', hv),
       // Said once, beside the engine's own words, when they name a raise the spot doesn't allow.
       allinNote: allin && e.engine.ideal === 'raise' ? '<div class="dim" style="margin-bottom:3px">' + tr('No raise is possible here: an all-in is in front of you, or a call is all you have left. The engine’s raise counts as a call.') + '</div>' : '' };
@@ -2536,8 +3457,12 @@
     if (H && H.eval7) { var c = H.cmp(H.eval7(e.heroCards.match(/../g).concat(e.board).map(H.cardId)), H.eval7(e.villCards.match(/../g).concat(e.board).map(H.cardId))); heroBest = c > 0 ? 1 : c < 0 ? -1 : 0; }
     var aggro = e.actual.action === 'bet' || e.actual.action === 'raise';
     var rv = { n: locDec(net > 0 ? net : Math.abs(net)), cards: villC };
+    // On the still table (R2) the spot's seat is You, so no amount is won or lost (K8, BRIEF rule 4), as on a Full hand's: what
+    // the other player held, named as the table names them. Its line under the answer names the players the same way.
+    var still = stOn(s), tnm = still ? tblNames(s) : null;
     // i18n: the real hand's result; {cards}: the villain's two hole cards
-    var res = taste ? tasteResult(net, rv)
+    var res = still ? tableResult({ villPos: e.villPos }, seatsTaught() ? null : tnm, taste, villC)
+      : taste ? tasteResult(net, rv)
       : net > 0 ? tr('hero <b>won +{n}bb</b> · villain had {cards}', rv) : net < 0 ? tr('hero <b>lost {n}bb</b> · villain had {cards}', rv) : tr('hero <b>chopped</b> · villain had {cards}', rv);
     var note = (aggro && net > 0 && heroBest === -1) ? ' — ' + (taste ? tr('a <b>bluff that worked</b> (the other player folded a better hand)') : tr('a <b>bluff that worked</b> (villain folded a better hand)'))
       : (e.actual.action === 'check' && e.actual.tail && /raises to/.test(e.actual.tail)) ? ' — ' + tr('a <b>check-raise</b>')
@@ -2545,16 +3470,19 @@
     // show the COMPLETE action from the decision onward, so the net always makes sense (e.g. a "check"
     // that became a check-raise all-in). Falls back to a one-liner for older pools without the tail.
     // The tail is the pool's line (English data), its cards drawn as cards.
-    var story = (e.actual.tail ? tailHtml(e.actual.tail) + ' → ' : '') + res + note;
+    var story = (e.actual.tail ? tailHtml(e.actual.tail, tnm) + ' → ' : '') + res + note;
     var cls = sc.cls, head = sc.head;
+    stAnswered(s);
     $('drillBtns').hidden = true;
     var fb = $('drillFb'); fb.hidden = false;
-    fb.innerHTML = '<div class="fbhead ' + cls + '">' + head + '</div>' +
-      '<div class="fbwhy">' + sc.allinNote + engWhy(e) + (taste ? '' :
+    // HOME3: before the seats lesson the range line goes, as with the free hand and Full hands' names (its seats are shorthand).
+    fb.innerHTML = seatWords('<div class="fbhead ' + cls + '">' + head + '</div>' +
+      '<div class="fbwhy">' + sc.allinNote + engWhy(e) + (taste || wordsOn(s) ? '' :
       '<div class="dim" style="margin-top:3px">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</div>') +
-      '<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.25)">' + tr('<b>What actually happened:</b> {story}.', { story: story }) +
-      sentSp() + '<span class="dim">' + tr('The result isn’t the answer — just the real spot.') + '</span></div></div>' +
-      '<button class="btn next" id="drillNext">' + tr('Next hand') + '</button>';
+      '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--line)">' + tr('<b>What actually happened:</b> {story}.', { story: story }) +
+      // i18n: after what happened in the real hand, under a practice answer: the result is not what the answer is graded on
+      sentSp() + '<span class="dim">' + tr('How it ended is not the answer.') + '</span></div></div>' +
+      '<button class="btn next" id="drillNext">' + tr('Next hand') + '</button>', s);
     $('drillNext').onclick = onNext;
     renderStats();
     answeredAt = Date.now();
@@ -2570,43 +3498,83 @@
     if (window.recordDrill) { try { window.recordDrill({ t: Date.now(), m: 'hands', k: 'hand:' + e.decision, r: sc.r, ans: a, ideal: ideal, hand: e.label, board: e.board.join(''), eq: e.engine.eq, real: 1, hid: hand.id, di: di, taste: taste ? 1 : undefined }); } catch (err) { } }
     if (taste) renderModeSel();
     var cls = sc.cls, head = sc.head;
+    // The hand on the table (K8, contract for 2026-12 round 2): a picture of a recorded hand, with its seat
+    // called You. nm: the table's names, for a player before the seats lesson (ftNames), else null.
+    var onTable = ftOn(s), nm = ftNames(s);
+    // The play-out's line names the players as the table does at every level (R2): the seat codes and You past the seats lesson.
+    var tnm = nm || (onTable ? tblNames(s) : null);
     // One sentence per action: the past tense differs from the action's name in most languages.
-    var actual = taste ? tasteActual(d.actual)
+    var actual = nm ? seatActual(d.actual, a, e)
+      : taste ? tasteActual(d.actual)
       : d.actual === 'check' ? tr('<b>Actual line:</b> hero <b>checked</b>.') : d.actual === 'bet' ? tr('<b>Actual line:</b> hero <b>bet</b>.')
       : d.actual === 'fold' ? tr('<b>Actual line:</b> hero <b>folded</b>.') : d.actual === 'call' ? tr('<b>Actual line:</b> hero <b>called</b>.')
         : d.actual === 'raise' ? tr('<b>Actual line:</b> hero <b>raised</b>.') : tr('<b>Actual line:</b> hero <b>{act}</b>.', { act: d.actual });
     $('drillBtns').hidden = true;
     var fb = $('drillFb'); fb.hidden = false;
+    // With the names the range line is left out (seat codes and shorthand), as the free hand leaves it out.
+    var part = '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--line)">';
     var body = '<div class="fbhead ' + cls + '">' + head + '</div>' +
-      '<div class="fbwhy">' + sc.allinNote + engWhy(e) + (taste ? '' :
-      '<div class="dim" style="margin-top:3px">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</div>') +
-      '<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.25)">' + actual;
+      '<div class="fbwhy">' + sc.allinNote + engWhy(e, nm) + (taste || nm || wordsOn(s) ? '' :
+      '<div class="dim" style="margin-top:3px">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</div>');
     if (last) {
       var net = hand.net, villC = hand.villCards.match(/../g).map(cardHtml).join('');
       var hv = { n: locDec(net > 0 ? net : Math.abs(net)), cards: villC };
-      var res = taste ? tasteResult(net, hv)
+      // On the table no amount won or lost is printed, at any level, free or Pro (K8, BRIEF rule 4: the seat is
+      // called You there, and the App Review notes say the player wins or loses nothing on it). The table's own
+      // award line says who took the pot; the words keep what the other player held.
+      var res = onTable ? tableResult(hand, nm, taste, villC)
+        : taste ? tasteResult(net, hv)
         : net > 0 ? tr('hero won <b>+{n}bb</b> · villain had {cards}', hv) : net < 0 ? tr('hero lost <b>{n}bb</b> · villain had {cards}', hv) : tr('hero <b>chopped</b> · villain had {cards}', hv);
-      body += '</div>' +
-        '<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.25)">' +
-        tr('<b>How it played out:</b> {story}.', { story: (hand.tail ? tailHtml(hand.tail) + ' → ' : '') + res }) +
-        sentSp() + '<span class="dim">' + tr('You walked the real hand — the engine take was the lesson, the result is just how it went.') + '</span></div></div>' +
+      body += (actual ? part + actual + '</div>' : '') + part +
+        tr('<b>How it played out:</b> {story}.', { story: (hand.tail ? tailHtml(hand.tail, tnm) + ' → ' : '') + res }) +
+        // i18n: at the end of a Full hand: the answers were graded on the decisions, not on how the real hand ended
+        sentSp() + '<span class="dim">' + tr('This was a real hand. The engine grades the decisions, not how it ended.') + '</span></div></div>' +
         '<button class="btn next" id="drillNext">' + tr('Next hand') + '</button>';
-      fb.innerHTML = body;
+      fb.innerHTML = seatWords(body, s);
       $('drillNext').onclick = onNext;
     } else {
       var nd = hand.decisions[di + 1];
       var nextLabel = nd.street === d.street ? tr('Continue →')
         : nd.street === 'flop' ? tr('See the flop →') : nd.street === 'turn' ? tr('See the turn →') : nd.street === 'river' ? tr('See the river →')
           : tr('See the {street} →', { street: streetLc(nd.street) });
-      body += ' <span class="dim">' + tr('The hand follows reality — next decision uses what actually happened.') + '</span></div></div>' +
+      // With the names, seatActual's one line says the table follows the real hand, and only when it differed.
+      // i18n: under a Full hand's answer: the next decision follows what the real player did, whatever was answered
+      var more = actual + (nm ? '' : ' <span class="dim">' + tr('The hand goes on as it was really played.') + '</span>');
+      body += (more ? part + more + '</div>' : '') + '</div>' +
         '<button class="btn next" id="drillNext">' + nextLabel + '</button>';
-      fb.innerHTML = body;
+      fb.innerHTML = seatWords(body, s);
       // Today's free hand is the whole hand: its next decision answers too.
       $('drillNext').onclick = function (ev) { if (!settled(ev)) return; cur = handAt(hand, di + 1); if (taste) cur.taste = true; renderScenario(); keepSpotInView(); };
     }
+    ftAnswered(s, last);       // the table: at the decision now; after the last one, the hand plays out
     renderStats();
     answeredAt = Date.now();
-    keepNextInView();
+    // The last answer plays the hand out on the table: the table is brought into view for it (it ended above
+    // the screen on a 568pt phone, walkFullHands-5), and Next is lifted once the play-out ends (ftAnswered).
+    if (last && onTable) ftInView(); else keepNextInView();
+  }
+  // In names mode (K8): one line, and only when the answer differs from what the player in that seat did. The
+  // seat stays You on the table and in the rows; this says the table goes on with the recorded action.
+  // An answer of call where the record says raise, facing an all-in, is the same move (realIdeal).
+  function seatActual(act, a, e) {
+    if (a === act || (act === 'raise' && a === 'call' && realAllIn(e))) return '';
+    // i18n: Full hands before the seats lesson, after an answer that differs from the recorded hand ("the player in your seat": the recorded player the table calls You); these five are one line per action
+    return act === 'check' ? tr('In the real hand the player in your seat checked. The table follows the real hand.')
+      : act === 'bet' ? tr('In the real hand the player in your seat bet. The table follows the real hand.')
+      : act === 'call' ? tr('In the real hand the player in your seat called. The table follows the real hand.')
+      : act === 'raise' ? tr('In the real hand the player in your seat raised. The table follows the real hand.')
+      : act === 'fold' ? tr('In the real hand the player in your seat folded. The table follows the real hand.') : '';
+  }
+  // The end of a Full hand played on the table: what the other player held, and no amount (K8). Names: the
+  // table's name for them; the free hand's words for the free hand; Pro's "villain" otherwise.
+  function tableResult(hand, nm, taste, cards) {
+    var who = nm && nm[hand.villPos];
+    // i18n: the end of a Full hand on the table, before the seats lesson: {name} the other player's name at the table (Maya), {cards} their two cards
+    if (who) return tr('{name} had {cards}', { name: esc(who), cards: cards });
+    // i18n: the end of a Full hand on the table, on the free hand: {cards} the other player's two cards
+    if (taste || nm) return tr('the other player had {cards}', { cards: cards });
+    // i18n: the end of a Full hand on the table, on Pro: {cards} the opponent's (villain's) two cards
+    return tr('villain had {cards}', { cards: cards });
   }
 
   // The verdict on an answer: {cls, head, sub}. The drill puts sub under the head (fbsub); Home's
@@ -2620,12 +3588,13 @@
     // grade's headline is a sentence, translated where it was built (gradeCbet).
     var iw = verb === 'Mix' ? g.idealWord : tr(g.idealWord), hv = { ans: iw };
     if (g.plainHead) {
-      // Free spots (§4b): the verdict, then what the chart does, in a sentence. "The app's
-      // answer" rather than "Engine's take" or "ideal": it is the app's default, not the truth.
+      // Free spots (§4b): the verdict, then what the chart does, in a sentence. "Better" rather
+      // than "Engine's take" or "ideal": it is the app's default, not the truth. (It said "The app's answer" until the
+      // 12-17 round's wording pass, F3: a coined phrase; Today's hand says "{answer} is the better play here".)
       cls = g.marginal && !pickedIdeal ? 'mix' : g.right ? 'good' : 'bad';
-      // i18n: {ans}: the answer's button label ("Raise", "Fold")
-      head = cls === 'mix' ? tr('≈ Close. The app’s answer: {ans}', hv)
-        : cls === 'good' ? '✓ ' + iw : tr('✗ The app’s answer: {ans}', hv);
+      // i18n: the verdict after a free practice answer: close, or wrong, then the better answer. {ans}: the answer's button label ("Raise", "Fold")
+      head = cls === 'mix' ? tr('≈ Close. Better: {ans}', hv)
+        : cls === 'good' ? '✓ ' + iw : tr('✗ Better: {ans}', hv);
       // Sentences join with a space, or with nothing in Japanese and Chinese, whose full stop carries its own.
       var sp = /^(ja|zh)/.test((typeof window !== 'undefined' && window.I18N && window.I18N.lang) || '') ? '' : ' ';
       sub = (cls === 'mix' ? tr('Yours is fine too.') + sp : '') + g.plainHead +
@@ -2670,7 +3639,7 @@
     if (drillTipNow) {
       drillTipNow = false;
       if (typeof window.tipRetire === 'function') window.tipRetire('drill');
-      $('drillSpot').innerHTML = pfSpot(s);
+      $('drillSpot').innerHTML = seatWords(pfSpot(s), s);
     }
     if (!cardPro() && ownGraded() === FIRST_PLAIN) renderModeSel();
 
@@ -2703,11 +3672,11 @@
       // i18n: a button that deals the next decision of the same hand; {seat}: the seat that re-raised, in words ("the big blind")
       : pendingChain.free ? tr('Keep playing: {seat} re-raises you →', { seat: SEAT_WORD[pendingChain.raiser] })
         // i18n: {seat}: the seat that re-raised, capitalized ("Cutoff", "Button")
-        : pendingChain.kind === 'vs4bet' ? tr('{seat} 4-bets you →', { seat: cap1(P.POS_NAME[pendingChain.raiser]) }) : tr('{seat} 3-bets you →', { seat: cap1(P.POS_NAME[pendingChain.raiser]) });
+        : pendingChain.kind === 'vs4bet' ? tr('{seat} 4-bets you →', { seat: cap1(posName(pendingChain.raiser, s)) }) : tr('{seat} 3-bets you →', { seat: cap1(posName(pendingChain.raiser, s)) });
     $('drillBtns').hidden = true;
     var fb = $('drillFb'); fb.hidden = false;
     paintDrillTip();
-    fb.innerHTML = '<div class="fbhead ' + cls + '">' + head + '</div>' +
+    fb.innerHTML = seatWords('<div class="fbhead ' + cls + '">' + head + '</div>' +
       mixBars(g.mix, g.labelOf, g.picked) +
       '<div class="fbwhy">' + cap1(g.why) + '</div>' +
       (capped ? '<p class="mini fbcap">' + tr('{seat} re-raised (3-bet) here. You’ve used today’s {max} free re-raise spots, so the hand stops at your raise. More tomorrow, or unlimited with Pro.', { seat: cap1(SEAT_WORD[s.chainRaiser]), max: FREE_3BET_DAY }) +
@@ -2715,13 +3684,14 @@
       // A missed free open points at the free guide that explains the chart (§8): the drill was
       // the only way a beginner met the chart, and nothing on it led to the reading.
       (g.plainHead && cls === 'bad' && s.kind === 'open' && typeof window.openGuide === 'function'
-        ? '<p class="mini fbguide">' + tr('Why:') + ' <button class="linkish" data-guide="learn-hands.html">' + tr('Which hands to play →') + '</button></p>' : '') +
-      '<button class="btn next" id="drillNext">' + nextTxt + '</button>';
+        ? '<p class="mini fbguide">' + tr('Why:') + ' <button class="linkish" data-guide="learn-hands.html">' + tr('Starting hands →') + '</button></p>' : '') +
+      '<button class="btn next" id="drillNext">' + nextTxt + '</button>', s);
     $('drillNext').onclick = onNext;
     fb.onclick = function (ev) {
       if (!ev.target.closest) return;
       var gd = ev.target.closest('[data-guide]');
-      if (gd) return window.openGuide(gd.dataset.guide, tr('Which hands to play'));
+      // i18n: the title of the free guide on starting hands (the page's own title), on its window
+      if (gd) return window.openGuide(gd.dataset.guide, tr('Starting hands: which to play'));
       // Only the used-up re-raise spots offer Pro here: it opens on unlimited re-raise spots.
       if (ev.target.closest('[data-pro]')) goPro('more3');
     };
@@ -2755,38 +3725,57 @@
     saveStats();
   }
 
+  /* The drill's stats (rewritten 2026-12-11, the calm round, CALM-2026-12-11 §5.2): nothing before the first answer, no
+     "0 right of 0 · streak 0" and no Reset stats with nothing to reset. From it, the heading carries "12 of 15 right"
+     (paintHead: since the home round, HOME3, the Drill window's count, its own group's answers), and one fold under the
+     spot, "By street" (or "By street and stack size"), the app's standard row (course.css .pt-urow.pt-fold, never
+     <details>: WebKit 16 draws summary its own way), holds the rest: the accuracy, the streak and best, the missed spots
+     coming back, today's free re-raise count, the per-street and per-depth splits, and Reset stats. Its open or shut is
+     memory (statsOpen); drawn shut, its content is in the page but hidden, and drawing writes nothing. The free tier's
+     line went (freeNote, above). */
+  var statsOpen = false;
   function renderStats() {
-    var acc = stats.att ? Math.round(stats.cor / stats.att * 100) : 0;
+    var box = $('drillStats');
+    paintHead();                                     // the window's count, from its group's first answer
+    if (!stats.att) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    var acc = Math.round(stats.cor / stats.att * 100);
     var modeChips = MODES.filter(function (m) { return stats.byMode[m.v]; }).map(function (m) {
-      var r = stats.byMode[m.v]; return '<span class="chip">' + m.t + ' <b>' + Math.round(r.c / r.a * 100) + '%</b> · ' + r.a + '</span>';
+      var r = stats.byMode[m.v]; return '<span class="chip">' + esc(m.t) + ' <b>' + esc(Math.round(r.c / r.a * 100)) + '%</b> · ' + esc(r.a) + '</span>';
     }).join('');
     var depths = Object.keys(stats.byDepth).sort(function (a, b) { return a - b; });
     var dh = mode === 'pf' ? depths.map(function (k) {
-      var r = stats.byDepth[k]; return '<span class="chip">' + k + 'bb <b>' + (r.a ? Math.round(r.c / r.a * 100) : 0) + '%</b> · ' + r.a + '</span>';
+      var r = stats.byDepth[k]; return '<span class="chip">' + esc(k) + 'bb <b>' + esc(r.a ? Math.round(r.c / r.a * 100) : 0) + '%</b> · ' + esc(r.a) + '</span>';
     }).join('') : '';
     // On the free tier only the misses it can deal again count as "coming back": a Pro-era
     // miss at 30bb stays queued for later, but promising it now would be untrue.
     var free = !cardPro();
     var nMiss = free ? stats.misses.filter(freeMiss).length : stats.misses.length;
-    // One line, as designed ("14 right of 19 · streak 5"); the per-street and per-depth
-    // splits fold away, each with its sample size — "Flop 0%" off one answer means nothing.
-    $('drillStats').innerHTML =
+    // The per-street and per-depth splits keep each their sample size: "Flop 0%" off one answer means nothing.
+    // The numbers are escaped here as well as cleaned on the way in (hydrateStats).
+    box.innerHTML = '<div class="pt"><ul class="pt-sheet pt-ulist2"><li><button class="pt-urow pt-fold" id="drillStatsRow" aria-expanded="' + (statsOpen ? 'true' : 'false') + '" aria-controls="drillStatsBody">' +
+        '<span class="pt-tile">' + foldIcon('progress') + '</span><span class="pt-grow"><b>' + (dh ? tr('By street and stack size') : tr('By street')) + '</b></span>' +
+        '<span class="pt-chev">' + foldIcon('down') + '</span></button></li>' +
+      '<li class="statbody" id="drillStatsBody"' + (statsOpen ? '' : ' hidden') + '>' +
       // i18n: the drill's running score: answers right of answers given; "streak": right answers in a row
-      '<div class="statline">' + tr('<b>{cor}</b> right of <b>{att}</b>', { cor: stats.cor, att: stats.att }) + (stats.att ? ' · ' + acc + '%' : '') +
-      ' · ' + tr('streak <b>{n}</b>', { n: stats.streak }) + ' · ' + tr('best <b>{n}</b>', { n: stats.best }) +
+      '<div class="statline">' + tr('<b>{cor}</b> right of <b>{att}</b>', { cor: esc(stats.cor), att: esc(stats.att) }) + ' · ' + esc(acc) + '%' +
+      ' · ' + tr('streak <b>{n}</b>', { n: esc(stats.streak) }) + ' · ' + tr('best <b>{n}</b>', { n: esc(stats.best) }) +
       (nMiss ? ' · ' + trn('<b>{n}</b> missed spot coming back', '<b>{n}</b> missed spots coming back', nMiss) : '') + '</div>' +
       // The re-raise count is unsaid while the first 20 answers deal none (firstPlain, 1.2.1).
       (free && !firstPlain() ? '<div class="statline">' + freeCount(Math.min(threeBetsToday(), FREE_3BET_DAY)) + '</div>' : '') +
-      // The free tier's one line, under the stats (David 11-16): the two notices that sat over the
-      // hand ("Preflop opens are free…" and the empty flagged-hands card) folded into it.
-      (free ? '<p class="freeline">' + freeNote() + ' <button class="linkish" data-pro="1">' + tr('See Pro') + '</button></p>' : '') +
-      (modeChips || dh ? '<details class="statdet"><summary>' + (dh ? tr('By street and stack size') : tr('By street')) + '</summary>' +
-        (modeChips ? '<div class="stats" style="margin-top:8px">' + modeChips + '</div>' : '') +
-        (dh ? '<div class="stats" style="margin-top:6px">' + dh + '</div>' : '') + '</details>' : '') +
-      '<button class="reset" id="drillReset">' + tr('Reset stats') + '</button>';
-    // Its See Pro opens on what the line said: unlimited re-raise spots once it says so, else the preflop spots.
-    $('drillStats').onclick = function (e) { if (e.target && e.target.closest && e.target.closest('[data-pro]')) goPro(capDays() ? 'more3' : 'drills'); };
-    $('drillReset').onclick = function () {
+      (modeChips ? '<div class="stats" style="margin-top:8px">' + modeChips + '</div>' : '') +
+      (dh ? '<div class="stats" style="margin-top:6px">' + dh + '</div>' : '') +
+      '<button class="reset" id="drillReset">' + tr('Reset stats') + '</button></li></ul></div>';
+    // The fold's tap: open or shut in place, the focus kept on its row (drawn again in the same place).
+    box.onclick = function (e) {
+      if (!(e && e.target && e.target.closest && e.target.closest('#drillStatsRow'))) return;
+      statsOpen = !statsOpen;
+      renderStats();
+      var r = $('drillStatsRow');
+      if (r && typeof r.focus === 'function') r.focus({ preventScroll: true });
+    };
+    var rs = $('drillReset');
+    if (rs) rs.onclick = function () {
       var go = function () {
         // Filters are preferences, not stats — resetting accuracy must not silently change
         // which spots get dealt (and must re-render the options UI so it can't go stale).
@@ -2800,17 +3789,42 @@
     };
   }
 
-  /* ====================== POCKET CARD ====================== */
-  var cDepth = 20, cSit = 'open', cPos = 'BTN', cOpener = 'BTN', cYou = 'field', cIpo = 'ip';
+  /* ====================== CHARTS (the Pocket Card) ======================
+     The 12-17 round (R3; the owner: "make the graph really intuitive ... raise 40% of the time the true gto stuff"). At 50 and
+     100bb the charts are our own preflop solve (www/ranges.js, PreflopRanges, made by tools/preflop_solve.js): each hand's
+     cell is split by how often it raises, calls and folds; the bar over the grid gives each action's share of the hands;
+     a tap on a cell gives the hand's numbers and a plain line. The pickers are the stack, the situation (First in, Facing a
+     raise, Facing a 3-bet) and the seats (yours, and the raiser's or the 3-bettor's). 10, 20 and 30bb keep the simpler
+     charts (tables.js through poker.js; all-in or fold at 10bb from nash.js), drawn as whole cells and labelled as the
+     simpler charts. The paragraphs and reference tables that sat under the chart went to the cheat sheet and the lessons
+     (refHtml still builds them); under the chart now: one honest line, and How these are made, a row that opens in place. */
+  var cDepth = 20, cSit = 'open', cPos = 'BTN', cYou = 'BB', cOpener = 'BTN', cThree = 'BTN';
   // Free/Pro line (owner, 2026-10-07): the 100bb first-in chart is free, for every seat; every
   // other depth and situation is Pro. A locked chip still works: it shows the Pro pitch in the
   // chart's place, never a dead control. Standalone (test_ui_smoke) there is no app shell and
   // no isPro, so every chart is open.
   var cTouched = false;   // until the user picks a depth or situation, a free user opens on the free chart
+  var cHow = false;       // How these are made: open or shut, in memory only
+  var cData = null;       // the chart on screen (chartData), worked out once a render
   function cardPro() { return typeof window.isPro !== 'function' || window.isPro(); }
   function cardFree(depth, sit) { return depth === 100 && sit === 'open'; }
   var LOCK_IC = '<svg class="lkic" viewBox="0 0 12 14" aria-hidden="true"><rect x="1.5" y="6" width="9" height="7" rx="1.6" fill="currentColor"/>' +
     '<path d="M3.6 6V4.3a2.4 2.4 0 0 1 4.8 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  // The solve's seat names (six-handed: UTG, HJ, CO, BTN, SB, BB); the engine's keys stay EP/MP.
+  var SOLVE_SEAT = { EP: 'UTG', MP: 'HJ', CO: 'CO', BTN: 'BTN', SB: 'SB', BB: 'BB' };
+  var CH_SEATS = ['EP', 'MP', 'CO', 'BTN', 'SB', 'BB'];
+  function seatsBefore(s) { return CH_SEATS.slice(0, CH_SEATS.indexOf(s)); }
+  function seatsAfter(s) { return CH_SEATS.slice(CH_SEATS.indexOf(s) + 1); }
+  // The seats each picker offers, and a seat that no longer fits (you moved past the raiser) set to the likeliest one.
+  function fixSeats() {
+    if (CH_SEATS.indexOf(cPos) < 0 || cPos === 'BB') cPos = 'BTN';
+    if (CH_SEATS.indexOf(cYou) < 1) cYou = 'BB';
+    var ops = seatsBefore(cYou);
+    if (ops.indexOf(cOpener) < 0) cOpener = ops.indexOf('BTN') >= 0 ? 'BTN' : ops[ops.length - 1];
+    var th = seatsAfter(cPos);
+    if (th.indexOf(cThree) < 0) cThree = th.indexOf('BTN') >= 0 ? 'BTN' : 'BB';
+  }
+  function solvedAt(depth) { var R = window.PreflopRanges; return R && typeof R.has === 'function' && R.has(depth) ? R : null; }
 
   function selRow(items, attr, val, locked) {
     return items.map(function (it) {
@@ -2823,32 +3837,40 @@
   function renderSelectors() {
     var dlist = cSit === 'vs3' ? [20, 30, 50, 100] : P.CARD_DEPTHS;
     if (dlist.indexOf(cDepth) < 0) cDepth = dlist[0];
+    fixSeats();
     var depths = dlist.map(function (d) { return { v: d, t: d + 'bb' }; });
     var free = !cardPro();
-    // Free shows the third chart's name in words (it is a locked headline there); Pro keeps "Vs 3-bet".
-    // i18n: the charts' situations: "First in" = everyone before you folded; "Vs" = facing
-    var sits = [{ v: 'open', t: tr('First in') }, { v: 'vs', t: tr('Facing a raise') }, { v: 'vs3', t: free ? tr('Vs re-raise') : tr('Vs 3-bet') }];
+    // Free shows the third chart's name in plain words (it is a locked headline there); Pro says "3-bet".
+    // i18n: the charts' situations: "First in" = everyone before you folded; "Facing" = someone raised (or re-raised) before you
+    // (The re-raise's hyphen does not break: on a 390pt phone the chip wrapped "Facing a re-/raise".)
+    var sits = [{ v: 'open', t: tr('First in') }, { v: 'vs', t: tr('Facing a raise') }, { v: 'vs3', t: free ? tr('Facing a re\u2011raise') : tr('Facing a 3\u2011bet') }];
     var html = '<div class="sel" id="selDepth">' + selRow(depths, 'd', cDepth, free && function (v) { return v !== 100; }) + '</div>' +
       '<div class="sel" id="selSit">' + selRow(sits, 'x', cSit, free && function (v) { return v !== 'open'; }) + '</div>';
+    // Before the seats lesson (u7-l3, or u7's quiz passed, Unit 9's: seatsTaught, the shell's seatCodesTaught test) a free
+    // player's chips name each seat in words alone, with no code under them (ROUND-2026-12-10 WP10;
+    // access-copy/seat-codes-before-lesson, BRIEF rule 7). Free (1.2.1): each chip is the seat's word over its code, small,
+    // in Log's seat-button words (Early, Middle, Cutoff, Button, Small blind, Big blind). Pro: the codes.
+    var plain = free && !seatsTaught();
+    function chip(p) { return { v: p, t: free ? '<span class="sn">' + esc(tr(CHIP_WORD[p])) + '</span>' + (plain ? '' : '<span class="sc">' + sc(p) + '</span>') : sc(p) }; }
+    // A row of seats under its label. In words each label is a line of its own over its chips (.lab), three chips to a
+    // line, two and two when there are four (the WP10 review: beside its label a row of words ran past the card at 390).
+    function row(label, attr, seats, val) {
+      var items = seats.map(chip);
+      // Pro's codes too: beside "You raised:" five chips were cut at 320pt ("UTG–L", "BTN").
+      if (!free) return '<div class="sel sub seats lab"><span class="sl">' + label + '</span>' + selRow(items, attr, val) + '</div>';
+      return '<div class="sel sub seats words lab' + (items.length === 4 ? ' four' : '') + '"><span class="sl">' + label + '</span>' + selRow(items, attr, val) + '</div>';
+    }
     if (cSit === 'open') {
-      // Pro: UTG–LJ · HJ · CO · BTN · SB (the engine keys stay EP/MP). Free (1.2.1): each chip is the
-      // seat's word over its code, small, in Log's seat-button style and words: Early (UTG–LJ), Middle
-      // (HJ), Cutoff, Button, Small blind. The words say what the row is, so it needs no "You:", and on
-      // a narrow phone it wraps 3 + 2.
-      var pos = P.POS.map(function (p) { return { v: p, t: free ? '<span class="sn">' + esc(tr(CHIP_WORD[p])) + '</span><span class="sc">' + sc(p) + '</span>' : sc(p) }; });
+      // First in: the words say what the row is, so on free it needs no "You:"; on a narrow phone it wraps 3 + 2.
+      var pos = P.POS.map(chip);
       html += free ? '<div class="sel sub seats words">' + selRow(pos, 'p', cPos) + '</div>'
         : '<div class="sel sub seats"><span class="sl">' + tr('You:') + '</span>' + selRow(pos, 'p', cPos) + '</div>';
-    } else if (cSit === 'vs3') {
-      var ipo = free ? [{ v: 'ip', t: tr('In position') }, { v: 'oop', t: tr('Out of position') }] : [{ v: 'ip', t: tr('You’re IP') }, { v: 'oop', t: tr('You’re OOP') }];
-      html += '<div class="sel sub"><span class="sl">' + tr('Position:') + '</span>' + selRow(ipo, 'i', cIpo) + '</div>';
+    } else if (cSit === 'vs') {
+      // i18n: the charts' seat rows: your seat, and the seat of the player who raised first ("Raise from:")
+      html += row(tr('You:'), 'u', CH_SEATS.slice(1), cYou) + row(tr('Raise from:'), 'o', seatsBefore(cYou), cOpener);
     } else {
-      // i18n: "In field": you are not in the blinds
-      var yous = [{ v: 'field', t: tr('In field') }, { v: 'SB', t: 'SB' }, { v: 'BB', t: 'BB' }];
-      html += '<div class="sel sub"><span class="sl">' + tr('You:') + '</span>' + selRow(yous, 'u', cYou) + '</div>';
-      var ops = cYou === 'BB' ? ['EP', 'MP', 'CO', 'BTN', 'SB'] : P.OPENERS;   // BB can face an SB open
-      if (ops.indexOf(cOpener) < 0) cOpener = ops[ops.length - 1];
-      var op = ops.map(function (p) { return { v: p, t: sc(p) }; });
-      html += '<div class="sel sub seats"><span class="sl">' + tr('Opener:') + '</span>' + selRow(op, 'o', cOpener) + '</div>';
+      // i18n: the charts' seat rows facing a re-raise (3-bet): the seat you raised from, then the seat that re-raised you
+      html += row(tr('You raised:'), 'p', P.POS, cPos) + row(free ? tr('Re-raise from:') : tr('3-bet from:'), 't', seatsAfter(cPos), cThree);
     }
     $('cardSel').innerHTML = html;
     // single idempotent delegate (renderSelectors re-runs on every change)
@@ -2858,44 +3880,137 @@
       if ((b = e.target.closest('[data-x]'))) { cTouched = true; cSit = b.dataset.x; return renderCard(); }
       if ((b = e.target.closest('[data-p]'))) { cPos = b.dataset.p; return renderCard(); }
       if ((b = e.target.closest('[data-u]'))) { cYou = b.dataset.u; return renderCard(); }
-      if ((b = e.target.closest('[data-i]'))) { cIpo = b.dataset.i; return renderCard(); }
       if ((b = e.target.closest('[data-o]'))) { cOpener = b.dataset.o; return renderCard(); }
+      if ((b = e.target.closest('[data-t]'))) { cThree = b.dataset.t; return renderCard(); }
     };
   }
-  function vsRow() { return cYou === 'field' ? P.vsThresholds(cDepth, cOpener) : P.blindVsThresholds(cYou, cDepth, cOpener); }
 
-  function cellAction(label) {
+  // A cell's hand, the chart's order: row r, column c over AKQJT98765432, pairs on the diagonal, suited above it.
+  function cellLabel(i) { var r = Math.floor(i / 13), c = i % 13; return r === c ? RORD[r] + RORD[r] : r < c ? RORD[r] + RORD[c] + 's' : RORD[c] + RORD[r] + 'o'; }
+  function combosOf(l) { return l.length === 2 ? 6 : l[2] === 's' ? 4 : 12; }
+  // The simpler charts (the depths the solve does not cover): each hand one action, from tables.js through poker.js.
+  function simpleAction(label) {
     if (cSit === 'open') {
-      if (cDepth === 10 && window.NASH && window.NASH.jam[10])      // Nash set, not a percentile prefix
-        return window.NASH.jam[10][cPos][label] > 0 ? 'in' : 'fold';
-      if (cPos === 'SB' && cDepth >= 20) {                          // SB: raise / limp / fold (ante VPIP)
-        var sa = P.sbAction(cDepth, label); return sa === 'raise' ? 'in' : sa === 'limp' ? 'call' : 'fold';
+      if (cDepth === 10 && window.NASH && window.NASH.jam[10])      // all-in or fold, the Nash set, not a percentile prefix
+        return window.NASH.jam[10][cPos][label] > 0 ? 'raise' : 'fold';
+      if (cPos === 'SB' && cDepth >= 20) {                          // the small blind: raise / limp / fold (big-blind ante)
+        var sa = P.sbAction(cDepth, label); return sa === 'raise' ? 'raise' : sa === 'limp' ? 'call' : 'fold';
       }
-      return P.openIn(cPos, cDepth, label) ? 'in' : 'fold';
+      return P.openIn(cPos, cDepth, label) ? 'raise' : 'fold';
     }
-    if (cSit === 'vs3') return P.vs3betEval(cDepth, cIpo, label).action;   // includes AK promotion
-    var row = vsRow();
-    var p = P.defendPct(label, cDepth);               // defend rank (SC + set-mine), matches bandEval
+    if (cSit === 'vs3') {                                            // in position when a blind re-raised a seat before it
+      var ipo = (cThree === 'SB' || cThree === 'BB') && cPos !== 'SB' ? 'ip' : 'oop';
+      var a3 = P.vs3betEval(cDepth, ipo, label).action;             // includes AK's promotion
+      return a3 === 'threebet' ? 'raise' : a3;
+    }
+    var row = cYou === 'SB' || cYou === 'BB' ? P.blindVsThresholds(cYou, cDepth, cOpener) : P.vsThresholds(cDepth, cOpener);
+    var p = P.defendPct(label, cDepth);               // defend rank (playability + set value), as bandEval grades it
     if (p == null) return 'fold';
-    return p <= row.tb ? 'threebet' : p <= row.call ? 'call' : 'fold';
+    return p <= row.tb ? 'raise' : p <= row.call ? 'call' : 'fold';
+  }
+  // The chart on screen: for each of the 169 hands its raise, call and fold shares (null: the hand is not in the range,
+  // as when you face a 3-bet with a hand you never raise first), and the weight each hand has in the range.
+  function chartData() {
+    var R = solvedAt(cDepth), out = { solved: false, raise: [], call: [], fold: [], w: [] }, ch = null, wr = null, i;
+    if (R) {
+      if (cSit === 'open') ch = R.get(cDepth, 'open', SOLVE_SEAT[cPos]);
+      else if (cSit === 'vs') ch = R.get(cDepth, 'vsOpen', SOLVE_SEAT[cOpener] + '>' + SOLVE_SEAT[cYou]);
+      else { ch = R.get(cDepth, 'vs3bet', SOLVE_SEAT[cPos] + '>' + SOLVE_SEAT[cThree]); var op = R.get(cDepth, 'open', SOLVE_SEAT[cPos]); wr = op && op.raise; }
+    }
+    if (ch) {
+      out.solved = true;
+      for (i = 0; i < 169; i++) {
+        out.raise.push(ch.raise[i]); out.call.push(ch.call[i]); out.fold.push(ch.fold[i]);
+        out.w.push(ch.raise[i] == null ? 0 : combosOf(cellLabel(i)) * (wr ? wr[i] || 0 : 1));
+      }
+      return out;
+    }
+    for (i = 0; i < 169; i++) {
+      var a = simpleAction(cellLabel(i));
+      out.raise.push(a === 'raise' ? 1 : 0); out.call.push(a === 'call' ? 1 : 0); out.fold.push(a === 'fold' ? 1 : 0);
+      out.w.push(combosOf(cellLabel(i)));
+    }
+    return out;
+  }
+  // Each action's share of the hands in the range, weighted by combos (6 a pair, 4 suited, 12 offsuit), as whole percents
+  // that add up to 100.
+  function chartShares(D) {
+    var t = 0, s = { raise: 0, call: 0, fold: 0 };
+    for (var i = 0; i < 169; i++) { var w = D.w[i]; if (!w) continue; t += w; s.raise += w * D.raise[i]; s.call += w * D.call[i]; s.fold += w * D.fold[i]; }
+    if (!t) return { raise: 0, call: 0, fold: 100 };
+    var r = Math.round(s.raise / t * 100), c = Math.round(s.call / t * 100);
+    return { raise: r, call: c, fold: Math.max(0, 100 - r - c) };
+  }
+  // The small blind's simpler first-in charts (20 and 30bb, a big-blind ante) are the ones with limps: their limp cells carry a
+  // dark ring as well as the green (beside the raise colour the hue alone did not tell them apart).
+  function sbLimpChart() { return cSit === 'open' && cPos === 'SB' && cDepth >= 20 && !solvedAt(cDepth); }
+  // The actions' names on this chart, lower case: what a cell of that colour does with the hand.
+  // i18n: the chart's actions, lowercase: "raise", "3-bet", "4-bet", "all-in"; "limp" = just call the big blind
+  function actName(k) {
+    if (k === 'fold') return actW(trm('fold'));
+    if (k === 'call') return cSit === 'open' ? (cardPro() ? tr('limp') : tr('limp (just call)')) : actW(trm('call'));
+    if (cSit === 'open') return cDepth === 10 ? tr('all-in') : actW(trm('raise'));
+    if (cSit === 'vs3') return cDepth <= 20 ? tr('4-bet all-in') : tr('4-bet');
+    return cDepth <= 20 ? tr('3-bet all-in') : tr('3-bet');
+  }
+  function legendWord(k) { return actName(k === 'in' || k === 'tb' ? 'raise' : k === 'cl' ? 'call' : 'fold'); }
+  // "raise 72%, fold 28%": a hand's actions, most often first, the ones it never takes left out; a hand that always does one
+  // thing is just that thing.
+  function pc(x) { return Math.round(x * 100); }
+  function mixWords(r, c, f) {
+    var parts = [['raise', r], ['call', c], ['fold', f]].filter(function (x) { return pc(x[1]) > 0; }).sort(function (a, b) { return b[1] - a[1]; });
+    if (parts.length === 1 || pc(parts[0][1]) >= 100) return actName(parts[0][0]);
+    // i18n: one action of a mixed hand and how often it takes it: "raise 72%"
+    return parts.map(function (x) { return tr('{act} {p}%', { act: actName(x[0]), p: pc(x[1]) }); }).join(', ');
+  }
+  // The plain line under a tapped hand: "Raise most of the time, fold the rest."
+  function plainLine(r, c, f) {
+    var p = [['raise', r], ['call', c], ['fold', f]].sort(function (a, b) { return b[1] - a[1]; });
+    var A = function (k) { return cap1(actName(k)); }, a1 = p[0][0], a2 = p[1][0], a3 = p[2][0];
+    var v = { a1: A(a1), b1: actName(a1), b2: actName(a2), b3: actName(a3) };
+    // i18n: the plain line under a tapped hand of the chart; {a1} is an action capitalised ("Raise"), {b1} {b2} {b3} lowercase
+    if (pc(p[0][1]) >= 100) return tr('Always {b1}.', v);
+    if (p[0][1] >= 0.9) return tr('Almost always {b1}.', v);
+    if (p[0][1] >= 0.6) return pc(p[2][1]) <= 0 ? tr('{a1} most of the time, {b2} the rest.', v) : tr('{a1} most of the time; {b2} or {b3} the rest.', v);
+    if (p[0][1] - p[1][1] < 0.1) return pc(p[2][1]) <= 0 ? tr('A mix: {b1} and {b2} about equally often.', v) : tr('A mix of all three, {b1} and {b2} most.', v);
+    return pc(p[2][1]) <= 0 ? tr('A mix: {b1} more often than {b2}.', v) : tr('A mix of all three, {b1} most often.', v);
+  }
+
+  // The bar over the grid: each action's share of the hands in the range, and the key to the colours.
+  function barHtml(D) {
+    var s = chartShares(D), acts = ['raise', 'call', 'fold'].filter(function (k) { return k === 'fold' || s[k] > 0 || D[k].some(function (x) { return x > 0; }); });
+    var cls = { raise: 'r', call: 'c', fold: 'f' };
+    // i18n: over the chart: what the shares are of; "the hands you raised" = facing a re-raise, only the hands you raised first count
+    var of = cSit === 'vs3' ? tr('of the hands you raised') : tr('of all hands');
+    var bar = acts.map(function (k) { return s[k] > 0 ? '<i class="' + cls[k] + '" style="width:' + s[k] + '%"></i>' : ''; }).join('');
+    var key = acts.map(function (k) { return '<span><i class="k ' + cls[k] + (k === 'call' && sbLimpChart() ? ' ring' : '') + '"></i>' + esc(cap1(actName(k))) + ' <b>' + s[k] + '%</b></span>'; }).join('');
+    return '<div class="pfsum" role="img" aria-label="' + esc(acts.map(function (k) { return cap1(actName(k)) + ' ' + s[k] + '%'; }).join(', ') + ', ' + of) + '">' +
+      '<div class="pfbar" aria-hidden="true">' + bar + '</div><div class="pfkey" aria-hidden="true">' + key + '<span class="of">' + of + '</span></div></div>';
   }
 
   // The cell last tapped (P31): 169 codes at 9px are hard to read, so a tap shows that hand large
   // under the grid, in words, with the seat and the situation. Kept across seat and chart changes.
   var cHand = null;
   function renderGrid() {
-    var html = '<div class="grid13' + (sbLimpChart() ? ' sbl' : '') + '">';
-    for (var r = 0; r < 13; r++) {
-      for (var c = 0; c < 13; c++) {
-        var label = r === c ? RORD[r] + RORD[r] : r < c ? RORD[r] + RORD[c] + 's' : RORD[c] + RORD[r] + 'o';
-        var a = cellAction(label);
-        var cls = a === 'in' ? 'in' : a === 'threebet' ? 'tb' : a === 'call' ? 'cl' : '';
-        // Spoken as 'AKs, 3-bet': the action was carried by colour alone.
-        var say = a === 'in' ? legendWord('in') : a === 'threebet' ? legendWord('tb') : a === 'call' ? legendWord('cl') : actW(trm('fold'));
-        html += '<div class="g13 ' + cls + '" role="img" aria-label="' + label + ', ' + esc(say) + '" data-h="' + label + '"' + (label === cHand ? ' data-sel="1"' : '') + '>' + label + '</div>';
+    var D = cData || (cData = chartData()), anyNr = false;
+    var html = barHtml(D) + '<div class="grid13 mix' + (sbLimpChart() ? ' sbl' : '') + '">';
+    for (var i = 0; i < 169; i++) {
+      var label = cellLabel(i), r = D.raise[i], c = D.call[i];
+      var sel = label === cHand ? ' data-sel="1"' : '';
+      if (r == null) {
+        anyNr = true;
+        // i18n: a cell of the chart facing a re-raise for a hand you never raised first
+        html += '<div class="g13 nr" role="img" aria-label="' + label + ', ' + esc(tr('not in your range')) + '" data-h="' + label + '"' + sel + '>' + label + '</div>';
+        continue;
       }
+      // The label's colour follows the colour under it (the middle of the cell): white on the raise, ink on call and fold.
+      var under = r >= 0.5 ? 'in' : r + c >= 0.5 ? 'cl' : '';
+      var mixed = pc(r) % 100 !== 0 || pc(c) % 100 !== 0;
+      html += '<div class="g13' + (under ? ' ' + under : '') + (mixed ? ' mx' : '') + '" role="img" aria-label="' + label + ', ' + esc(mixWords(r, c, D.fold[i])) + '" data-h="' + label + '"' + sel +
+        ' style="--r:' + pc(r) + '%;--rc:' + pc(r + c) + '%">' + label + '</div>';
     }
-    $('cardGrid').innerHTML = html + '</div>' + cellRead() + legend();
+    // The tapped hand's lines sit in one box that keeps its height from the hint to a hand, so the page does not jump.
+    $('cardGrid').innerHTML = html + '</div><div class="cellbox">' + cellRead() + '</div>' + legend(anyNr);
   }
   // "K9 offsuit", "A10 suited", "10-9 suited", "Pair of 7s", "Pair of aces": a ten reads 10, as on a card.
   // i18n: card ranks in the plural, filled into hand names: "Pair of {ranks}"
@@ -2912,133 +4027,115 @@
     return l[2] === 's' ? tr('{hand} suited', v) : tr('{hand} offsuit', v);
   }
   // i18n: where you sit, said after a tapped hand's name in the chart: "K9 offsuit, on the button: raise"
-  var CELL_SEAT = { EP: trm('in an early seat'), MP: trm('in the hijack'), CO: trm('in the cutoff'), BTN: trm('on the button'), SB: trm('in the small blind') };
+  var CELL_SEAT = { EP: trm('in an early seat'), MP: trm('in the hijack'), CO: trm('in the cutoff'), BTN: trm('on the button'), SB: trm('in the small blind'), BB: trm('in the big blind') };
   // Free's Charts chips: Log's seat-button words (app-log SEAT_WORD), already translated there.
-  var CHIP_WORD = { EP: trm('Early'), MP: trm('Middle'), CO: trm('Cutoff'), BTN: trm('Button'), SB: trm('Small blind') };
+  var CHIP_WORD = { EP: trm('Early'), MP: trm('Middle'), CO: trm('Cutoff'), BTN: trm('Button'), SB: trm('Small blind'), BB: trm('Big blind') };
   // Free says the hijack in its seat words (1.2.1): "K9 offsuit, in a middle seat: fold". Pro keeps "in the hijack".
   // i18n: where you sit, said after a tapped hand's name in the free chart: "K9 offsuit, in a middle seat: fold"
   var CELL_MID = trm('in a middle seat');
-  // i18n: whose raise you face, filled into "facing {raise}, 30bb": "facing a cutoff raise, 30bb"
-  var CELL_OPENER = { EP: trm('an early-seat raise'), MP: trm('a hijack raise'), CO: trm('a cutoff raise'), BTN: trm('a button raise'), SB: trm('a small-blind raise') };
+  function cellSeat(s) { return tr(s === 'MP' && !cardPro() ? CELL_MID : CELL_SEAT[s]); }
   // Where the chart puts you, in words: the free chart is first in at 100bb, so the seat says it all
   // ("on the button"); a Pro chart adds the situation and the stack.
   function cellWhere() {
     var v = { depth: cDepth };
     if (cSit === 'open') {
-      v.seat = tr(cPos === 'MP' && !cardPro() ? CELL_MID : CELL_SEAT[cPos]);
+      v.seat = cellSeat(cPos);
       if (cardFree(cDepth, cSit)) return v.seat;
       // i18n: {seat}: where you sit ("in the cutoff"); {depth}: the stack in big blinds
       return tr('{seat}, {depth}bb', v);
     }
-    // i18n: you raised and were re-raised (3-bet), and where you act after the flop; {depth}: the stack in big blinds
-    if (cSit === 'vs3') return cIpo === 'ip' ? tr('re-raised in position, {depth}bb', v) : tr('re-raised out of position, {depth}bb', v);
-    v.raise = tr(CELL_OPENER[cOpener]);
-    // i18n: {raise}: whose raise you face ("a cutoff raise"); {depth}: the stack in big blinds
-    return cYou === 'field' ? tr('facing {raise}, {depth}bb', v) : cYou === 'SB' ? tr('in the small blind facing {raise}, {depth}bb', v) : tr('in the big blind facing {raise}, {depth}bb', v);
+    if (cSit === 'vs3') {
+      v.seat = cellSeat(cPos); v.who = SEAT_WORD[cThree];
+      // i18n: facing a re-raise: {seat} where you raised from ("in the cutoff"), {who} the seat that re-raised ("the button"), {depth} the stack in big blinds
+      return tr('you raised {seat}, {who} 3-bets, {depth}bb', v);
+    }
+    v.seat = cellSeat(cYou); v.who = SEAT_WORD[cOpener];
+    // i18n: facing a raise: {seat} where you sit ("on the button"), {who} the seat that raised first ("the cutoff"), {depth} the stack in big blinds
+    return tr('{seat}, {who} raises, {depth}bb', v);
   }
   function cellRead() {
     // Before a hand is tapped, the hint says where to start (1.2.1): the seat chips above, then a cell.
-    // The re-raise chart has no seat to pick (in or out of position), so it keeps the short hint.
     // i18n: under the starting-hand chart, before a hand (a cell) is tapped: pick your seat in the row of seat buttons above the chart, then tap a hand in it
-    if (!cHand) return '<p class="cellread hint">' + (cSit === 'vs3' ? tr('Tap a hand to see its answer.') : tr('Pick your seat above, then tap a hand.')) + '</p>';
-    var a = cellAction(cHand), k = a === 'in' ? 'in' : a === 'threebet' ? 'tb' : a === 'call' ? 'cl' : '';
-    var act = !k ? actW(trm('fold')) : k === 'cl' && cSit === 'open' && !cardPro() ? tr('limp (just call)') : legendWord(k);
-    // i18n: a tapped hand of the chart, in words: {hand} its name, {where} your seat and situation, {act} what the chart does with it ("K9 offsuit, on the button: raise")
-    return '<p class="cellread" aria-live="polite">' + tr('{hand}, {where}: {act}', { hand: '<b class="ch">' + handName(cHand) + '</b>', where: cellWhere(),
-      act: '<b class="ca' + (k ? ' ' + k : '') + '">' + act + '</b>' }) + '</p>';
+    if (!cHand) return '<p class="cellread hint">' + tr('Pick your seat above, then tap a hand.') + '</p>';
+    var D = cData || (cData = chartData()), i = (function () { for (var j = 0; j < 169; j++) if (cellLabel(j) === cHand) return j; return -1; })();
+    var hv = { hand: '<b class="ch">' + handName(cHand) + '</b>', where: cellWhere() };
+    if (i < 0 || D.raise[i] == null) {
+      // i18n: a tapped hand of the chart facing a re-raise that you never raise first: {hand} its name, {where} your seat and situation
+      return '<p class="cellread" aria-live="polite">' + tr('{hand}, {where}: not in your range (you fold it first).', hv) + '</p>';
+    }
+    var r = D.raise[i], c = D.call[i], f = D.fold[i];
+    var top = r >= c && r >= f ? 'in' : c >= f ? 'cl' : '';
+    hv.act = '<b class="ca' + (top ? ' ' + top : '') + '">' + mixWords(r, c, f) + '</b>';
+    // i18n: a tapped hand of the chart, in words: {hand} its name, {where} your seat and situation, {act} what the chart does with it ("K9 offsuit, on the button: raise", "A5 suited, on the button: raise 72%, fold 28%")
+    return '<p class="cellread" aria-live="polite">' + tr('{hand}, {where}: {act}', hv) + '</p>' +
+      '<p class="cellplain">' + plainLine(r, c, f) + '</p>';
   }
 
-  // The legend's own words, so a cell reads the same as the key under the chart.
-  // i18n: the chart key's actions, lowercase: what a cell of that colour does with the hand
-  function legendWord(k) {
-    if (cSit === 'open') return k === 'in' ? (cPos === 'SB' && cDepth >= 20 ? actW(trm('raise')) : cDepth === 10 ? tr('jam') : actW(trm('raise'))) : k === 'cl' ? tr('limp') : actW(trm('fold'));
-    if (k === 'tb') return cSit === 'vs3' ? (cDepth >= 30 ? tr('4-bet') : tr('4-bet jam')) : (cDepth >= 30 ? tr('3-bet') : tr('3-bet jam'));
-    return actW(trm('call'));
-  }
-  // The small blind's first-in chart is the one with limps: teal raise and green limp sit at
-  // about 1.05:1 luminance, so its limp cells (and their swatch) carry a dark ring as well.
-  function sbLimpChart() { return cSit === 'open' && cPos === 'SB' && cDepth >= 20; }
   // "T = 10" (P31): the cells write a ten as T, which nothing else on the chart explained.
   // i18n: the key to the chart's hand names (AKs, AKo, T9s): keep the letters s, o and T as written
   function suitKey() { return tr('s = suited, o = offsuit, T = 10'); }
-  function legend() {
-    if (cSit === 'open') {
-      if (sbLimpChart())                                            // SB: 3-color raise/limp/fold
-        return '<div class="lg sbl"><span class="k in"></span>' + actW(trm('raise')) + '<span class="k cl"></span>' + (cardPro() ? tr('limp') : tr('limp (just call)')) + '<span class="k"></span>' + actW(trm('fold')) +
-          ' <span class="dim">· ' + suitKey() + '</span></div>';
-      return '<div class="lg"><span class="k in"></span>' + legendWord('in') + '<span class="k"></span>' + actW(trm('fold')) +
-        ' <span class="dim">· ' + suitKey() + '</span></div>';
-    }
-    return '<div class="lg"><span class="k tb"></span>' + legendWord('tb') + '<span class="k cl"></span>' + actW(trm('call')) +
-      '<span class="k"></span>' + actW(trm('fold')) + ' <span class="dim">· ' + suitKey() + '</span></div>';
+  // Under the grid: the key to the hand names, a line of its own (2026-12-16, F1: the SE review, D7), and, facing a 3-bet,
+  // the empty cells' meaning. The colours' key is the bar's, over the grid.
+  function legend(anyNr) {
+    // i18n: the chart's key for its empty cells, facing a re-raise: the hands you never raise first, so they never face it
+    return '<div class="lg">' + (anyNr ? '<span class="nrkey">' + tr('Empty cells: hands you never raise first, so not in your range.') + '</span>' : '') +
+      '<span class="dim">' + suitKey() + '</span></div>';
   }
 
-  function combosFor(test) {
-    var n = 0;
-    for (var i = 0; i < DATA.ranking.length; i++) if (test(DATA.ranking[i].h)) n += DATA.ranking[i].w;
-    return n;
-  }
-
-  // The free chart's line under the grid (LAUNCH_PLAN §4b, Appendix A study.js:1554-1659): the
-  // seat in words, what "first in" and "100bb" mean, and the range as "the best ~X% of hands".
-  // Same numbers and claims as the Pro line below it; the small blind keeps its own three bands.
-  function renderMetaFree(pctH) {
-    var mv = { seat: seatTerm(cPos), depth: T('bb', cDepth + 'bb'), raise: pctH };
-    if (cPos === 'SB') {
-      var lc = Math.round(P.sbLimpCutoff(cDepth) * 100);
-      mv.limp = T('limp', tr('limp')); mv.lc = lc; mv.fold = 100 - lc;
-      $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: only the big blind is left. Raise with the best <b>~{raise}%</b> of hands, ' +
-        '{limp} (just call the big blind) with the next hands down to the best <b>~{lc}%</b>, and fold the rest.', mv) +
-        ' <span class="dim">' + tr('The chart counts a big-blind ante (an extra big blind in the pot), so calling is cheap: the small blind plays about {lc}% of its hands here, far more than it raises. ' +
-        'The raises are every pair, most aces and the other strong hands. Limp the next hands down, mostly weaker suited hands and offsuit hands with a king, a queen or a small ace, ' +
-        'even though you act first after the flop (out of position); the green cells are your limps. Fold the weakest ~{fold}%, mostly low offsuit hands, even at this price.', mv) + '</span>';
-      return;
-    }
-    $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: raise with the best <b>~{raise}%</b> of hands and fold the rest.', mv);
-  }
+  // The line under the chart: the spot in words. Free (the 100bb first-in chart) says what "first in" and "100bb" mean, and
+  // the range as "about X% of hands", in the seat's plain words before the seats lesson (ROUND-2026-12-10 WP10; BRIEF rule 7).
   function renderMeta() {
-    if (cSit === 'open') {
-      var thr = P.openThreshold(cPos, cDepth);
-      var pctH = Math.round(thr * 100);
-      if (!cardPro()) return renderMetaFree(pctH);                // only 100bb first-in renders on free
-      if (cPos === 'SB' && cDepth >= 20) {                          // SB with a limp range
-        var lc = Math.round(P.sbLimpCutoff(cDepth) * 100), sv = { depth: cDepth, raise: pctH, lc: lc, fold: 100 - lc };
-        $('cardMeta').innerHTML = tr('<b>Small blind</b>, {depth}bb — folded to you, heads-up vs the BB.', sv) + ' ' +
-          tr('Raise <b>~{raise}%</b>, <b>limp</b> the playable band out to <b>~{lc}%</b>, fold the rest.', sv) +
-          ' <span class="dim">' + tr('The big-blind ante makes completing cheap, so the SB plays a huge total VPIP (~{lc}%) — far more than the raise range alone. Raise every pair and most aces; limp the next band (mostly weaker suited hands and offsuit hands with a king, a queen or a small ace), too weak to raise but too good to fold OOP; the green cells are your limps. Fold the weakest ~{fold}%, mostly low offsuit hands, even at the great price.', sv) + '</span>';
+    var s = chartShares(cData || (cData = chartData())), v = { depth: cDepth, raise: s.raise, call: s.call };
+    if (!cardPro()) {
+      v.seat = seatsTaught() ? seatTerm(cPos) : esc(SEAT_WORD[cPos]); v.depth = T('bb', cDepth + 'bb');
+      if (cPos === 'SB') {
+        $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: only the big blind is left. Raise about <b>{raise}%</b> of hands and fold the rest.', v);
         return;
       }
-      var src = cDepth === 10 && window.NASH ? ' <span class="dim">' + tr('Approximate Nash (BB-ante pot). Note the suited hands hanging below the offsuit line.') + '</span>'
-        : ' <span class="dim">' + tr('Folded to you, first in.') + '</span>';
-      var ov = { seat: cap1(P.POS_NAME[cPos]), depth: cDepth, p: pctH };
-      $('cardMeta').innerHTML = (cDepth === 10 ? tr('<b>{seat}</b>, {depth}bb — open-jam <b>~{p}%</b> of hands.', ov) : tr('<b>{seat}</b>, {depth}bb — open-raise <b>~{p}%</b> of hands.', ov)) + src;
-    } else if (cSit === 'vs3') {
-      var t3 = (P.VS3BET[cDepth] || P.VS3BET[30])[cIpo];
-      // {verb}: the key's own word for the re-raise back, "4-bet" or "4-bet jam" (legendWord).
-      var v3 = { depth: cDepth, verb: legendWord('tb'), tb: Math.round(t3.tb * 100), call: Math.round(t3.call * 100) };
-      $('cardMeta').innerHTML =
-        (cIpo === 'ip' ? tr('You opened, someone <b>3-bet</b>, you’re <b>in position</b> at {depth}bb.', v3) : tr('You opened, someone <b>3-bet</b>, you’re <b>out of position</b> at {depth}bb.', v3)) + ' ' +
-        (t3.call > t3.tb ? tr('{verb} ~<b>{tb}%</b>, call up to ~<b>{call}%</b>, fold the rest.', v3) : tr('{verb} ~<b>{tb}%</b>, fold the rest.', v3)) + ' ' +
-        '<span class="dim">' + (cDepth === 20 ? tr('At ≤20bb this is really jam-or-fold — flatting creates an SPR≈1 guessing game.') :
-          cIpo === 'ip' ? tr('IP you can flat the middle of your range; the 4-bets are value-weighted.') :
-            tr('OOP, lean 4-bet-or-fold — calling to play a 3-bet pot out of position bleeds.')) +
-        // i18n: “Playing AK” is a page in Guides (Study's section of strategy pages), named by its title
-        ' ' + tr('Note AK is promoted into the 4-bet zone at every depth (blockers + domination beat its raw rank) — see “Playing AK” in Guides.') + '</span>' +
-        '<div class="refnote">' + tr('<b>4-bet bluffs — default vs adjust.</b> Theory says polarize: value (AA/KK/AK) + a few bluffs, ideally <b>suited wheel aces (A5s/A4s/A3s)</b> — they block AA/AKs and keep a wheel/flush backup when called. <b>Default in typical live games: stay value-heavy, flat the wheel aces.</b> The field 3-bets value-heavy and doesn’t fold to 4-bets, so bluff-4-betting folds out hands that aren’t there. <b>Adjust UP vs aggressive regs / online-style 3-bettors</b> (they 3-bet light → A5s 4-bet bluffs print). Same logic for <b>flat-calling 4-bets light</b> (suited broadway/Ax, IP, deep): a reg-game move, not a default vs a range that 4-bets only the nuts.') + '</div>';
-    } else {
-      var th = vsRow();
-      // {verb}: the key's own word for the re-raise, "3-bet" or "3-bet jam" (legendWord).
-      var vv = { opener: cap1(P.POS_NAME[cOpener]), you: cYou, verb: legendWord('tb'), tb: Math.round(th.tb * 100), call: Math.round(th.call * 100) };
-      var note = cYou === 'BB'
-        ? tr('BB defends widest — you close the action and already have 1bb in. Vs the SB it’s the widest spot in poker.')
-        : cYou === 'SB'
-          ? tr('SB leans 3-bet-or-fold — out of position all hand with no closing discount, so flatting is thin.')
-          : tr('You play wider vs a later opener (button) than vs an early seat (UTG–LJ) — that’s the whole idea.');
-      $('cardMeta').innerHTML =
-        (cYou === 'field' ? tr('<b>{opener}</b> open-raises, folded to you (in the field).', vv) : tr('<b>{opener}</b> open-raises, you’re in the <b>{you}</b>.', vv)) + ' ' +
-        (cYou === 'BB' ? tr('{verb} ~<b>{tb}%</b>, defend up to ~<b>{call}%</b>, fold the rest.', vv) : tr('{verb} ~<b>{tb}%</b>, flat-call up to ~<b>{call}%</b>, fold the rest.', vv)) + ' ' +
-        '<span class="dim">' + note + '</span>';
+      $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: raise about <b>{raise}%</b> of hands and fold the rest.', v);
+      return;
     }
+    if (cSit === 'open') { v.seat = cap1(SEAT_WORD[cPos]); $('cardMeta').innerHTML = tr('<b>{seat}</b>, {depth}bb: everyone before you folded.', v); return; }
+    if (cSit === 'vs') {
+      v.who = cap1(SEAT_WORD[cOpener]); v.seat = SEAT_WORD[cYou];
+      $('cardMeta').innerHTML = tr('<b>{who}</b> raises first, the rest fold to <b>{seat}</b>, {depth}bb.', v);
+      return;
+    }
+    v.seat = SEAT_WORD[cPos]; v.who = SEAT_WORD[cThree];
+    $('cardMeta').innerHTML = tr('You raised first from <b>{seat}</b> and <b>{who}</b> 3-bet; the rest folded, {depth}bb.', v);
+  }
+
+  // Under the chart: one honest line about how the numbers were made, and How these are made, a row that opens in place
+  // (its state in memory only). The free view reads it too, so its terms carry their meaning (term(), "(3-bet)").
+  function howBody() {
+    var M = window.PreflopRanges && window.PreflopRanges.model;
+    var conv = M && M.convergence ? M.convergence.filter(function (c) { return c.depth === cDepth; })[0] || M.convergence[0] : null;
+    var gain = conv ? (conv.maxGainMbb != null ? conv.maxGainMbb : conv.nashConvMbb) : null;
+    var li = function (h, t) { return '<li><b>' + h + '</b> ' + t + '</li>'; };
+    return '<ul class="reads howbody">' +
+      // i18n: How these are made (Charts): the solved game, said for players who know the rules
+      li(tr('The game.'), tr('Six players with 100 big blinds each (and a second solve at 50), blinds of 0.5 and 1, no ante, no rake.')) +
+      li(tr('Bet sizes.'), tr('A first raise is 2.5 big blinds (3 from the small blind). A re-raise (3-bet) is 3 times the raise when you act last after the flop and 4 times when you act first. Raising again (4-bet) is 2.2 times that; the raise after it is all-in.')) +
+      li(tr('What is simpler.'), tr('The small blind never just calls first in. At most two players see the flop, three when the big blind calls behind a caller. Nobody calls a re-raise cold.')) +
+      li(tr('After the flop.'), tr('Not played out. Each pot is shared by the two hands’ chance to win ({equity}), moved for position, for how well a hand plays (suited, connected, a pair) and for the chips still behind.', { equity: T('equity', tr('equity')) })) +
+      li(tr('How it is solved.'), (gain != null ? tr('By repeated self-play (counterfactual regret minimisation) until no player could gain more than {g} thousandths of a big blind a hand by playing differently.', { g: locDec(gain) }) : '') +
+        (M && M.date ? ' ' + tr('Made {date}.', { date: esc(M.date) }) : '')) +
+      li(tr('How to read it.'), tr('A mixed hand sits near the edge of a range, where either action is close. A full solver plays out every street with more bet sizes; its charts differ in places, most at those edges.')) +
+      // i18n: How these are made (Charts): how Practice, Today's hand and the lessons grade an answer against these charts (the 12-17 round, F1)
+      li(tr('How Practice grades it.'), tr('Practice, Today’s hand and the lessons grade by these charts: a play the chart makes 30% of the time or more, or its most frequent play, is right; 10% to 30% is close; less is not this time.')) +
+      '</ul>';
+  }
+  function renderRef() {
+    var line, solvedNow = !!solvedAt(cDepth);
+    if (solvedNow) line = tr('Computed by this app’s own {solver}: six players, {depth} big blinds each, no rake. A full solver’s numbers differ in places.', { solver: T('solver', tr('solver')), depth: cDepth });
+    else if (cSit === 'open' && cDepth === 10 && window.NASH) line = tr('A simpler chart: all-in or fold, from an approximate all-in-or-fold ({nash}) solve with an ante. Only the 50 and 100 big blind charts are solved hand by hand.', { nash: T('nash', tr('Nash')) });
+    else line = tr('A simpler chart: every hand takes one action, from fixed ranges, not the solve. Only the 50 and 100 big blind charts are solved hand by hand.') +
+      // i18n: added under the small blind's simpler first-in chart (20 and 30 big blinds), whose limps are built for a tournament's big-blind ante
+      (sbLimpChart() ? ' ' + tr('Its limps assume a big-blind ante.') : '');
+    // i18n: a row under the chart that opens in place to say how the charts were made
+    $('cardRef').innerHTML = '<p class="howline">' + line + '</p>' + (solvedNow ?
+      '<button class="howrow" data-how="1" aria-expanded="' + (cHow ? 'true' : 'false') + '">' + tr('How these are made') + '<span class="chev" aria-hidden="true">' + (cHow ? '⌃' : '⌄') + '</span></button>' +
+      (cHow ? howBody() : '') : '');
   }
 
   /* ---------- reference blocks ---------- */
@@ -3105,7 +4202,7 @@
       '<li>' + tr('<b>Depth decides everything.</b> ≤20bb after you open: <b>jam or fold</b> — your continues go all-in (calling leaves SPR≈1, a guessing game with no fold equity left). 25–40bb: three buckets — 4-bet your value, call the playable middle <i>in position</i>, fold the rest. OOP: lean <b>4-bet-or-fold</b>; flatting a 3-bet OOP is where chips quietly die.') + '</li>' +
       '<li>' + tr('<b>Read the 3-bet size.</b> Small (≈3× your open IP): defend wider, call more. Big (4×+ or jam-sized): tighten hard and shift to jam-or-fold — their sizing did the range-reading for you.') + '</li>' +
       '<li>' + tr('<b>Facing a 4-bet</b> (you 3-bet, they 4-bet): at 30–40bb a 4-bet commits them — treat it as a jam decision. Continue <b>KK+ always</b>; <b>QQ/AK depth-dependent</b> (jam ≤35bb, closer deeper); everything else — including most of your 3-bet bluffs — <b>folds without regret</b>. Never flat a 4-bet under ~60bb.') + '</li>' +
-      // i18n: "Practice" is the Study tab's drill section, by name
+      // i18n: "Practice" is the app's drill (the Practice tab), by name
       '<li>' + tr('<b>The live overlay: 3-bets and especially 4-bets are value-heavy.</b> The pool under-bluffs both. A live 4-bet is QQ+/AK so often that folding AQ and TT is standard (at 100bb Practice calls QQ and JJ, and grades a JJ fold close, never wrong) and even AK can be a fold vs the oldest, tightest player at the table. Your default vs a 4-bet: believe it.') + '</li>' +
       '<li>' + tr('<b>Your own 4-bet bluffs:</b> A5s/A4s are the textbook candidates (the ace blocks AA/AK) — but only vs players who actually 3-bet bluff. In most live games that’s rare, so mostly just 4-bet value.') + '</li>' +
       '</ul><div class="dim" style="margin-top:6px">' + tr('The “Vs 3-bet” grid above shows the baseline ranges (calibrated, not solved); these reads tell you when to deviate.') + '</div>';
@@ -3138,9 +4235,14 @@
       // engine's villain-range band (RANGES.coldCall, a hard-coded 12%) it used to quote.
       var tv = { ep: Math.round(P.openThreshold('EP', 100) * 100), co: Math.round(P.openThreshold('CO', 100) * 100), btn: Math.round(P.openThreshold('BTN', 100) * 100),
         tb: Math.round(P.vsThresholds(100, 'CO').tb * 100), coldcall: T('cold-call', tr('cold-call')), call: Math.round(P.vsThresholds(100, 'CO').call * 100) };
+      // Before the seats lesson the seats go by their words alone (ROUND-2026-12-10 WP10; BRIEF rule 7), as the chips above do.
       // i18n: {coldcall}: the word "cold-call", tappable for its meaning
-      var ties = '<div class="dim" style="margin-top:6px">' + tr('Tie it to the free 100bb chart: early seats (UTG–LJ) raise first in with ~top {ep}%, the cutoff (CO) ~{co}%, the button (BTN) ~{btn}%; ' +
-        'a re-raise (3-bet) against a cutoff raise is ~top {tb}%; a {coldcall} of it goes down to ~top {call}%.', tv) + ' ' +
+      var ties = '<div class="dim" style="margin-top:6px">' + (!cardPro() && !seatsTaught()
+        // i18n: the same line, for a player not yet taught the seats' short names: no codes; {coldcall}: the word "cold-call", tappable for its meaning
+        ? tr('Tie it to the free 100bb chart: early seats raise first in with ~top {ep}%, the cutoff ~{co}%, the button ~{btn}%; ' +
+          'a re-raise (3-bet) against a cutoff raise is ~top {tb}%; a {coldcall} of it goes down to ~top {call}%.', tv)
+        : tr('Tie it to the free 100bb chart: early seats (UTG–LJ) raise first in with ~top {ep}%, the cutoff (CO) ~{co}%, the button (BTN) ~{btn}%; ' +
+        'a re-raise (3-bet) against a cutoff raise is ~top {tb}%; a {coldcall} of it goes down to ~top {call}%.', tv)) + ' ' +
         tr('The charts rank hands for raising first, not for all-in, so suited and connected hands sit higher there and weak offsuit aces lower: ' +
         'a button raise reaches roughly down to the trash line, and a 3-bet is roughly the top-5% row plus the best suited aces.') + '</div>';
       // charts.js's order is not the raw chance alone: "equity-vs-random + documented pair/suited/ace
@@ -3252,7 +4354,7 @@
       '<li>' + tr('<b>Middling and connected, in position</b> (T98): medium, and check back more. Equities run close; you get floated or raised.') + '</li></ul>' +
       '<div class="dim">' + tr('Check-raising a big draw:') + '</div> ' + tr('on a <b>wet</b> board raise <b>big</b> (real equity plus real fold equity: build it). On a <b>dry</b> board big draws barely exist and your raise represents less, so raise less often and lean toward calling or floating.') +
       '<div class="dim" style="margin-top:6px">' + tr('Multiway:') + '</div> ' + tr('size <b>up</b> with value (more players, more equity to deny) and check your bluffs. Everyone has to fold, so fold chances multiply and shrink fast.') +
-      // i18n: "Practice" is the Study tab's drill section, by name
+      // i18n: "Practice" is the app's drill (the Practice tab), by name
       '<div class="dim" style="margin-top:6px">' + tr('Practice grades bet or check, never the size. The app’s flop model bets ⅓ pot on dry flops in single-raised pots and ⅔ on wet flops or in 3-bet pots; it counts T98 as wet.') + '</div>';
 
     var kPlayers = '<p><b>' + tr('Watch first, type each player, then change one thing: value-bet the callers, bluff the folders, believe the passive player’s raise.') + '</b></p>' +
@@ -3272,7 +4374,7 @@
       '<div class="dim" style="margin:8px 0 2px">' + tr('The live defaults (general guidance):') + '</div>' +
       '<ul class="reads">' +
       '<li>' + tr('<b>Value-bet bigger &amp; thinner:</b> the pool calls too much. Your #1 edge.') + '</li>' +
-      '<li>' + tr('<b>Big river raises = the nuts.</b> Fold one pair, feel nothing.') + '</li>' +
+      '<li>' + tr('<b>Big river raises = the nuts.</b> Fold one pair.') + '</li>' +
       '<li>' + tr('<b>They under-3-bet:</b> when you get 3-bet, believe it.') + '</li>' +
       '<li>' + tr('<b>Iso limpers big</b> (raise over them: ~5–6bb over one, +1bb per extra limper); don’t limp behind into a family pot, except now and then with a small pair or suited connector in position.') + '</li>' +
       '<li><b>' + tr('Don’t bluff multiway, don’t barrel stations.') + '</b></li>' +
@@ -3292,7 +4394,7 @@
       '<li>' + tr('<b>Facing one open-jam ≤25bb:</b> call, outside those ICM cases. Even a jam as tight as QQ+/AK leaves AK about 40%, and against the ranges people really jam it has 50–60%, more than the price asks (about 40–48%). Only a proven QQ+/AK jammer makes it a fold.') + '</li>' +
       '<li>' + tr('<b>Flopped nothing:</b> ace-high is often still best. Bluff-catch <b>one</b> small bet on dry boards, then let go. Paying two streets unimproved is the classic AK leak.') + '</li>' +
       '<li>' + tr('<b>Bounties (PKO), you’re covered:</b> the big stack 3-bets wider to hunt your bounty, so AK’s value goes <i>up</i> and the 4-bet gets stronger.') + '</li>' +
-      // i18n: "Practice" is the Study tab's drill section, by name
+      // i18n: "Practice" is the app's drill (the Practice tab), by name
       '</ul><div class="dim" style="margin-top:6px">' + tr('In Practice: the chart promotes AK into the 4-bet zone as a default, not a law, and flatting a 3-bet at 30bb+ grades “close.” Facing a 4-bet it 5-bets AK; folding grades close at 50bb and wrong at 100bb. Against one early or hijack open, it flats AKo and marks a 3-bet wrong (close against the cutoff). 3-betting there is the live default: coaching, not graded.') + '</div>';
 
     var kSuited = '<p><b>' + tr('Every suited ace makes the nut flush, but they aren’t one hand: A5s–A2s are the bargains, and A8s–A6s are the first to fold out of position, short, or against an early raise.') + '</b></p>' +
@@ -3306,7 +4408,7 @@
       '<li>' + tr('<b>Flat an open in position:</b> good. Nut potential plus position.') + '</li>' +
       '<li>' + tr('<b>Call a 3-bet in position and deep:</b> yes. The deeper you are, the more nut-flush implied odds, position and the ace blocker justify it. Out of position or short: fold or 4-bet, don’t flat.') + '</li></ul>' +
       '<p>' + tr('The danger isn’t <i>playing</i> them; it’s <b>overplaying the weak top pair</b> they flop. See flops cheap in position, then fold ace-weak-kicker to heavy action instead of paying it off.') + '</p>' +
-      // i18n: "Practice" is the Study tab's drill section, by name
+      // i18n: "Practice" is the app's drill (the Practice tab), by name
       '<div class="dim" style="margin-top:6px">' + tr('Practice ranks them the other way and grades its own answer, so treat the ranking above as live coaching. At 100bb, facing an early open it flats A8s–A5s and folds A4s–A2s; facing a 3-bet out of position it calls AQs down to A7s and folds A6s–A2s; and it never 3-bets a wheel ace.') + '</div>';
 
     var kTourney = '<p><b>' + tr('Near a pay jump, chips you lose cost more than chips you win: call off tighter, and tighter again when a player is still behind you.') + '</b></p>' +
@@ -3322,7 +4424,7 @@
       '<li>' + tr('<b>Near a pay jump:</b> bluff-raises gain fold equity (they fear busting); thin value shrinks (they stack off only with the nuts).') + '</li></ul>' +
       '<div class="dim" style="margin-top:6px"><b>' + tr('The over-call tax: a player behind you') + '</b></div>' +
       '<ul class="reads">' +
-      // i18n: “Big blind vs an all-in” is a block of Charts (Study's section of starting-hand charts), named by its title
+      // i18n: “Big blind vs an all-in” is a block of Charts (the Practice tab's section of starting-hand charts), named by its title
       '<li>' + tr('<b>The classic spot:</b> SB facing a button (BTN) jam, BB still to act. You don’t close the action, so call tighter than the “Big blind vs an all-in” block in Charts.') + '</li>' +
       '<li>' + tr('<b>Heads-up, a good ace crushes a late jam.</b> Against a button ~8bb jam (the app’s range there, about the top 48%): ATo ≈ 59%, A9o ≈ 56%, KQo ≈ 55%, 66 ≈ 57%. With the dead money you need ~40%.') + '</li>' +
       '<li>' + tr('<b>Three-way, it collapses:</b> ATo ≈ 25%, A9o ≈ 22%, KQo ≈ 27%, a ~30-point cliff. The BB over-calls rarely (~5–10% here), but with AK/AQ/AJ and pairs 77 or better, hands that dominate or beat your ace. Rare but severe: a tax on exactly your marginal hands.') + '</li>' +
@@ -3381,7 +4483,10 @@
   function renderCard() {
     if (!cTouched && !cardPro()) { cDepth = 100; cSit = 'open'; }
     renderSelectors();
+    cData = null;
+    renderRef();
     if (!cardPro() && !cardFree(cDepth, cSit)) return renderCardLock();
+    cData = chartData();
     renderGrid();
     renderMeta();
   }
@@ -3390,9 +4495,10 @@
   function proPrice() { return typeof window.proPriceOnce === 'function' ? window.proPriceOnce() : tr('{price} once, no subscription', { price: '$14.99' }); }
   function renderCardLock() {
     var price = proPrice();
+    // The locked chart's numbers never reach the free view (CLAUDE.md, locked content): its title and this pitch only.
     $('cardGrid').innerHTML = '<div class="cardlock"><h3>' + tr('This chart comes with Pro') + '</h3>' +
-      // i18n: {price}: "$14.99 once, no subscription", in the store's currency; "the preflop practice" is the drill before the flop, on Study's Practice
-      '<p class="prognote">' + tr('All-in-or-fold and short-stack charts (10 to 50 big blinds), and the charts for facing a raise or a re-raise (3-bet), for every seat, are part of Pro: ' +
+      // i18n: {price}: "$14.99 once, no subscription", in the store's currency; "the preflop practice" is the drill before the flop, on the Practice tab
+      '<p class="prognote">' + tr('Every hand’s mix at 50 big blinds, the shorter-stack charts (10 to 30 big blinds), and the charts for facing a raise or a re-raise (3-bet), for every seat, are part of Pro: ' +
       '{price}. The 100bb chart for raising first in stays free, and so does the preflop practice that quizzes you on it.', { price: price }) + '</p>' +
       '<div class="emptycta"><button id="cardLockGo">' + tr('See what Pro adds') + '</button></div></div>';
     $('cardMeta').innerHTML = '';
@@ -3411,7 +4517,7 @@
 
      THE FAMILIES, each a deck the calendar deals from:
        first100  everyone folds to you at 100bb, from every seat (the free drill's own spot)
-       firstMid  the same at 50, 30 and 20bb: raise or fold (raise, limp or fold from the small blind)
+       firstMid  the same at 50, 30 and 20bb: raise or fold (raise, limp or fold from the small blind at 20 and 30bb)
        first10   the same at 10bb: all-in or fold, graded by the approximate-Nash solve
        calljam   the big blind facing an all-in from every seat at 8 to 15bb (the drill's Vs jam)
        vs3bet    you raised and were re-raised (3-bet), in and out of position, at 20 to 100bb
@@ -3429,6 +4535,11 @@
          fold." The seats are first in order (early, hijack, cutoff, button, small blind); the depths
          are the drill's own.
      A re-raise spot's seat is one the chart raises that hand from, at that depth.
+     Since the 12-17 round (F1) the solve (www/ranges.js) grades first in and the re-raise at 50 and 100bb, and those spots
+     have no line to be near: they join clean and turned, the re-raise with your seat named and its answer the same against
+     every seat that can re-raise you from that side, and a lesson's two sides are both the solve's or both the simpler
+     charts'. The small blind there is raise or fold. The decks were rebuilt (DAILY_SALT 4); answered rows keep what they
+     stored (db.daily is never rewritten).
 
      THE CALENDAR. Weeks run Monday to Sunday: first100, first10 and vs3bet one day each, firstMid
      and calljam two (DAILY_WEEK), five of the seven from Pro's depths, in an order picked by the
@@ -3436,7 +4547,8 @@
      whole pool, shuffled once with the answers kept mixed, and dealt round and round (dailyDeck): its
      k-th day takes card k, so a spot comes back only after the whole deck, more than a year later
      (the smallest pool, first10, holds 59 spots: 59 weeks). */
-  var DAILY_SALT = 'pocket-tells/daily/3|';
+  // 4 since the 12-17 round (F1): the decks were rebuilt on the solve's grading, so the shuffles start again.
+  var DAILY_SALT = 'pocket-tells/daily/4|';
   var DAILY_FAMS = ['first100', 'firstMid', 'first10', 'calljam', 'vs3bet'];
   var DAILY_WEEK = { first100: 1, firstMid: 2, first10: 1, calljam: 2, vs3bet: 1 };
   var DAILY_FIRST = ['EP', 'MP', 'CO', 'BTN', 'SB'];          // first in, and the seats that go all-in, in order
@@ -3463,9 +4575,17 @@
   var SEAT_VS_PRO = { EP: trm('Vs a UTG–LJ jam'), MP: trm('Vs a HJ jam'), CO: trm('Vs a CO jam'), BTN: trm('Vs a BTN jam'), SB: trm('Vs an SB jam') };
   var dailyMemo = {};
   function dailyReady() { return !!dataReady(); }
+  // The solve grades this depth (50 and 100bb; poker.js): the 12-17 round, F1.
+  function dailySolved(d) { return !!(P.solvedAt && P.solvedAt(d)); }
   function dailyCells(fam) {
     var out = [], ds = fam === 'first100' ? [100] : fam === 'first10' ? [10] : [50, 30, 20];
-    if (fam === 'vs3bet') ['ip', 'oop'].forEach(function (p3) { DAILY_DEPTHS.vs3bet.forEach(function (d) { out.push({ kind: 'vs3bet', pos3: p3, depth: d }); }); });
+    // Where the solve grades the re-raise it grades seat against seat, so a cell names your seat, and its answer has to hold
+    // against every seat that can re-raise you from that side (dailyClean): the lesson ("In position: call. Out of position:
+    // fold.") stays true for your seat whoever re-raised you.
+    if (fam === 'vs3bet') ['ip', 'oop'].forEach(function (p3) { DAILY_DEPTHS.vs3bet.forEach(function (d) {
+      if (dailySolved(d)) Object.keys(DAILY_SEATS[p3]).forEach(function (h) { out.push({ kind: 'vs3bet', pos3: p3, depth: d, pos: h }); });
+      else out.push({ kind: 'vs3bet', pos3: p3, depth: d });
+    }); });
     else if (fam === 'calljam') DAILY_FIRST.forEach(function (p) { DAILY_DEPTHS.calljam.forEach(function (d) { out.push({ kind: 'calljam', pos: p, depth: d }); }); });
     else DAILY_FIRST.forEach(function (p) { ds.forEach(function (d) { out.push({ kind: 'open', pos: p, depth: d }); }); });
     return out;
@@ -3473,13 +4593,26 @@
   function dailyFam(s) { return s.kind === 'calljam' || s.kind === 'vs3bet' ? s.kind : s.depth === 100 ? 'first100' : s.depth <= 12 ? 'first10' : 'firstMid'; }
   // The free drill deals first in and the re-raise at 100bb; every other depth, and the all-ins, are Pro's.
   function dailyIsPro(s) { return s.depth !== 100; }
-  function dailyActs(s) { return s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && s.depth >= 20 ? ['fold', 'limp', 'open'] : ['fold', 'open']; }
+  function dailyActs(s) { return s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth) ? ['fold', 'limp', 'open'] : ['fold', 'open']; }
   function opensClean(seat, depth, label) { var v = P.openEval(seat, depth, label); return v.in && !v.marginal; }
   function dailyHeroes(pos3, depth, label) { return Object.keys(DAILY_SEATS[pos3]).filter(function (h) { return opensClean(h, depth, label); }); }
   // The one button the drill grades right on both tiers, or null: two right, one close, or the tiers
-  // disagree. The re-raise grader reads only the depth, in or out of position, and the hand.
+  // disagree. The simpler re-raise grader (20 and 30bb) reads only the depth, in or out of position, and the hand; the
+  // solve's (50 and 100bb) reads both seats, so a re-raise spot with your seat and no re-raiser is clean only when every seat
+  // that can re-raise you from that side gives the same clean answer, and only for a hand you raise first cleanly there.
   function dailyClean(s) {
-    var k = 'c|' + s.kind + '|' + (s.kind === 'vs3bet' ? s.pos3 : s.pos) + '|' + s.depth + '|' + s.label;
+    var rr = s.kind === 'vs3bet' && dailySolved(s.depth);
+    if (rr && !s.raiser) {
+      var rs = s.pos && DAILY_SEATS[s.pos3][s.pos], one = null;
+      if (!rs || !opensClean(s.pos, s.depth, s.label)) return null;
+      for (var j = 0; j < rs.length; j++) {
+        var x = dailyClean(Object.assign({}, s, { raiser: rs[j] }));
+        if (!x || (one && x !== one)) return null;
+        one = x;
+      }
+      return one;
+    }
+    var k = 'c|' + s.kind + '|' + (s.kind === 'vs3bet' ? s.pos3 + (rr ? '|' + s.pos + '>' + s.raiser : '') : s.pos) + '|' + s.depth + '|' + s.label;
     if (k in dailyMemo) return dailyMemo[k];
     var acts = dailyActs(s), ideal = null;
     for (var t = 0; t < 2; t++) {
@@ -3496,6 +4629,10 @@
   // blinds (the Nash-graded all-ins). {d, hi}, or null where the grader has no number for the hand.
   function dailyLine(s) {
     var L = s.label, v;
+    // The solve's spots (first in and the re-raise at 50 and 100bb) have no line to measure from: a cell is each play's share,
+    // not a cut through a ranking. They are hard by their turn (a seat or a stack beside this one plays the same hand the
+    // other way, dailyTurns) and clean by their grade (every other play under 10%, dailyClean), as every spot must be.
+    if ((s.kind === 'open' || s.kind === 'vs3bet') && dailySolved(s.depth)) return { d: 0, hi: DAILY_HI };
     if (s.kind === 'calljam' || (s.kind === 'open' && s.depth <= 12)) {
       v = s.kind === 'calljam' ? P.callEval(s.pos, s.depth, L) : P.openEval(s.pos, s.depth, L);
       return v.ev == null ? null : { d: Math.abs(v.ev), hi: DAILY_EV_HI };
@@ -3518,10 +4655,20 @@
   // free lesson); at Pro's depths, the stack. For the re-raise, "the seat" is the other side of the
   // flop (in or out of position), and a depth counts only where the same seat would raise the hand.
   function dailyTurns(s, ideal) {
-    var out = [], L = s.label;
+    var out = [], L = s.label, me = s.kind === 'vs3bet' && dailySolved(s.depth) ? { pos: s.pos } : {};
     var add = function (by, o) {
+      // A lesson compares like with like: the solve's depths with each other, the simpler charts' with each other (the solve
+      // and the simpler table draw their lines differently, so "30 big blinds: fold. 50 big blinds: raise." could be the two
+      // models disagreeing, not the stack).
+      if (o.depth !== s.depth && dailySolved(o.depth) !== dailySolved(s.depth)) return;
+      // A re-raise at the solve's depths turns on the stack only. Against a blind's 3-bet (sized 4x, out of position) the solve
+      // often folds what it calls against the button's (3x), so "In position: fold. Out of position: call." would be true and
+      // read as a lesson about position, which it is not: it is the re-raiser's seat and size.
+      if (s.kind === 'vs3bet' && by === 'seat' && dailySolved(s.depth)) return;
       var t = Object.assign({ kind: s.kind, label: L }, o), i;
-      if (t.kind === 'vs3bet') {
+      if (t.kind === 'vs3bet' && dailySolved(t.depth)) {
+        if (!t.pos || !DAILY_SEATS[t.pos3][t.pos]) return;   // the same seat, re-raised from the other side or at the other depth
+      } else if (t.kind === 'vs3bet') {
         var hs = dailyHeroes(t.pos3, t.depth, L);
         if (by === 'depth') hs = hs.filter(function (h) { return s.pos ? h === s.pos : opensClean(h, s.depth, L); });
         if (!hs.length) return;
@@ -3533,8 +4680,8 @@
     if (s.kind === 'vs3bet') {
       ds = DAILY_DEPTHS.vs3bet;
       var j = ds.indexOf(s.depth);
-      add('seat', { pos3: s.pos3 === 'ip' ? 'oop' : 'ip', depth: s.depth });
-      [j - 1, j + 1].forEach(function (x) { if (j >= 0 && ds[x]) add('depth', { pos3: s.pos3, depth: ds[x] }); });
+      add('seat', Object.assign({ pos3: s.pos3 === 'ip' ? 'oop' : 'ip', depth: s.depth }, me));
+      [j - 1, j + 1].forEach(function (x) { if (j >= 0 && ds[x]) add('depth', Object.assign({ pos3: s.pos3, depth: ds[x] }, me)); });
     } else {
       ds = DAILY_DEPTHS[s.kind === 'calljam' ? 'calljam' : 'open'];
       var k = DAILY_FIRST.indexOf(s.pos), d = ds.indexOf(s.depth);
@@ -3547,7 +4694,7 @@
   function dailyJudge(s) {             // the answer, or null
     var ln = dailyLine(s), ideal;
     if (!ln || ln.d > ln.hi || !(ideal = dailyClean(s))) return null;
-    if (s.kind === 'vs3bet' && !dailyHeroes(s.pos3, s.depth, s.label).length) return null;
+    if (s.kind === 'vs3bet' && (dailySolved(s.depth) ? !s.pos : !dailyHeroes(s.pos3, s.depth, s.label).length)) return null;
     return dailyTurns(s, ideal).length ? ideal : null;
   }
   // A family's spots, [{kind, pos or pos3, depth, label, ideal}], cell by cell in DATA.ranking order.
@@ -3635,9 +4782,13 @@
     var x = deck[((c.t % deck.length) + deck.length) % deck.length], r = dailyRng('deal|' + key);
     var s = { mode: 'pf', kind: x.kind, depth: x.depth, label: x.label };
     if (x.kind === 'vs3bet') {
-      var heroes = dailyHeroes(x.pos3, x.depth, x.label), tn = dailyTurns(x, x.ideal)[0];
-      if (tn && tn.by === 'depth') heroes = heroes.filter(function (h) { return opensClean(h, tn.s.depth, x.label); });
-      s.pos = heroes[Math.floor(r() * heroes.length)];
+      // At the solve's depths the card names your seat (its answer holds against every seat that can re-raise you there).
+      if (dailySolved(x.depth)) s.pos = x.pos;
+      else {
+        var heroes = dailyHeroes(x.pos3, x.depth, x.label), tn = dailyTurns(x, x.ideal)[0];
+        if (tn && tn.by === 'depth') heroes = heroes.filter(function (h) { return opensClean(h, tn.s.depth, x.label); });
+        s.pos = heroes[Math.floor(r() * heroes.length)];
+      }
       var rs = DAILY_SEATS[x.pos3][s.pos];
       s.raiser = rs[Math.floor(r() * rs.length)]; s.pos3 = x.pos3;
     } else s.pos = x.pos;
@@ -3734,7 +4885,7 @@
       // i18n: {chart}: "all-in chart", tappable; {p}: the share of all starting hands it goes all-in with from this seat
       return tr('The {chart} folds this hand from here (it goes all-in with about {p}% of hands).', v);
     }
-    if (t.kind === 'open' && t.pos === 'SB') {
+    if (t.kind === 'open' && t.pos === 'SB' && !dailySolved(t.depth)) {   // 50 and 100bb: raise or fold, as every seat (below)
       var sb = P.sbEval(t.depth, L), sv = { r: pc(sb.raiseT), l: pc(sb.limpT) };
       // i18n: {r}: the share of all starting hands the chart raises from the small blind
       if (ideal === 'open') return tr('The chart raises this hand from the small blind (it raises about {r}% of hands).', sv);
@@ -3750,6 +4901,18 @@
       // i18n: {p}: the share of all starting hands the chart raises from this seat
       return tr('The chart folds this hand from here (it raises about {p}% of hands).', ov);
     }
+    // At the solve's depths the shares are the solve's for your seat against the re-raiser's, of the hands you raised first
+    // (as Charts says them).
+    var sh = dailySolved(t.depth) && t.pos && t.raiser ? P.solveShares(t.depth, 'vs3bet', t.pos, t.raiser) : null;
+    if (sh) {
+      var sv3 = { on: pc(sh.raise + sh.call), up: pc(sh.raise) };
+      // i18n: {on}: the share of the hands you raised first that the chart plays on with (calls or raises again) facing the re-raise (3-bet)
+      if (ideal === 'call') return tr('The chart calls the re-raise with this hand (it plays on with about {on}% of the hands you raised).', sv3);
+      // i18n: {on}: the share of the hands you raised first that the chart plays on with (calls or raises again) facing the re-raise (3-bet)
+      if (ideal === 'fold') return tr('The chart folds this hand to the re-raise (it plays on with about {on}% of the hands you raised).', sv3);
+      // i18n: "raises again (4-bets)": re-raises the re-raise; {up}: the share of the hands you raised first that it does that with
+      return tr('The chart raises again (4-bets) with this hand (it raises again with about {up}% of the hands you raised).', sv3);
+    }
     var rv = { on: pc(dailyOnWidth(t.depth, t.pos3)), up: pc(dailyOnWidth(t.depth, t.pos3, true)) };
     // i18n: {on}: the share of all starting hands the chart plays on with (calls or raises again) facing the re-raise (3-bet)
     if (ideal === 'call') return tr('The chart calls the re-raise with this hand (it plays on with about {on}% of hands).', rv);
@@ -3761,7 +4924,7 @@
     return tr('The chart goes all-in over the re-raise with this hand (it goes all-in with about {up}% of hands).', rv);
   }
   // What Home draws for a spot, in the tier's words; with an answer, its grade too. Pure. Free: plain
-  // words, the drill's buttons ("All-in" for Jam), "The app's answer", one plain reason, the seat or stack
+  // words, the drill's buttons ("All-in" for Jam), "Better: …", one plain reason, the seat or stack
   // that turns it, and for a spot from Pro's depths where it comes from. Pro: the drill's terse words, its
   // own verdict ("Nash" for the all-ins, "Engine's take" for the rest) and its full why.
   function dailyView(s, a) {
@@ -3789,8 +4952,9 @@
     // The drill's free verdict (verdict()), with this card's own reason under it.
     var W = dailyWord(s, ideal, false), cls = g.marginal && a !== ideal ? 'mix' : g.right ? 'good' : 'bad', hv = { ans: W };
     out.vcls = cls;
+    // The drill's own heads (verdict()): "Better: {ans}" since the 12-17 round's wording pass (F3; it was "The app’s answer").
     // i18n: {ans}: the answer's button label ("All-in", "Fold")
-    out.head = cls === 'good' ? '✓ ' + W : cls === 'mix' ? tr('≈ Close. The app’s answer: {ans}', hv) : tr('✗ The app’s answer: {ans}', hv);
+    out.head = cls === 'good' ? '✓ ' + W : cls === 'mix' ? tr('≈ Close. Better: {ans}', hv) : tr('✗ Better: {ans}', hv);
     out.sub = dailyReason(s, ideal); out.why = '';
     // i18n: under a free answer from a spot only Pro deals: "preflop practice" is Pro's drill before the flop
     out.tease = dailyIsPro(s) ? (s.kind === 'calljam' ? tr('From Pro’s preflop practice: every all-in, unlimited.') : tr('From Pro’s preflop practice: every stack size, unlimited.')) : '';
@@ -3826,7 +4990,7 @@
     if (initOnce.done) return;
     initOnce.done = true;
     if (!dataReady()) {
-      $('drillSpot').innerHTML = '<span class="bad">' + tr('Training data didn’t load.') + '</span> ' + tr('Reopen the app to try again.');
+      $('drillSpot').innerHTML = '<span class="bad">' + tr('The practice hands didn’t load.') + '</span> ' + tr('Reopen the app to try again.');
       $('cardMeta').textContent = tr('The chart data didn’t load. Close and reopen the app.');
       return;
     }
@@ -3835,6 +4999,12 @@
     // handler, which permanently broke every normal drill button after the first replayed
     // hand — dead UI, and it only showed up once you changed a filter.
     $('drillBtns').onclick = function (e) {
+      // A Full hand's table still on its way to the decision: the tap takes it there, and answers nothing
+      // (the cards and the board for it were not on screen yet). The next tap answers, or opens Pro.
+      if (ftWaiting()) {
+        if (e.target.closest && e.target.closest('[data-a]')) ftSettle();
+        return;
+      }
       // Free tier (LAUNCH_PLAN §2): first-in opens at 100bb, today's 10 chained 3-bet spots and
       // the player's own flagged hands answer for real. Every other spot deals as a live
       // preview — the spot is real, the answers are Pro — and a tap opens the Pro screen,
@@ -3854,18 +5024,22 @@
     renderModeSel();
     renderStats();
     newScenario();
-    $('cardRef').innerHTML = refHtml();
+    // Under the chart: How these are made opens and shuts in place (renderRef), the focus kept on its row.
     $('cardRef').onclick = function (e) {
-      if (e.target.closest && e.target.closest('[data-pro]')) goPro('facing');
+      if (e.target.closest && e.target.closest('[data-pro]')) return goPro('facing');
+      if (!(e.target.closest && e.target.closest('[data-how]'))) return;
+      cHow = !cHow; renderRef();
+      var r = document.querySelector && document.querySelector('#cardRef [data-how]');
+      if (r && typeof r.focus === 'function') r.focus({ preventScroll: true });
     };
     // A tap on a cell shows that hand large under the grid (cellRead), lifted clear of the tab bar on
     // a short phone, where it starts under it. A locked chart has no cells.
     $('cardGrid').onclick = function (e) {
       var c = e.target && e.target.closest && e.target.closest('[data-h]');
       if (!c || !c.dataset || !c.dataset.h) return;
-      cHand = c.dataset.h; renderGrid();
+      cHand = c.dataset.h; if (!cData) cData = chartData(); renderGrid();
       var q = typeof document.querySelector === 'function' ? function (s) { return document.querySelector(s); } : function () { return null; };
-      var rd = q('#cardGrid .cellread'), nav = q('nav');
+      var rd = q('#cardGrid .cellbox'), nav = q('nav');
       if (!rd || !nav || !rd.getBoundingClientRect || !nav.getBoundingClientRect || typeof window.scrollBy !== 'function') return;
       var navTop = nav.getBoundingClientRect().top, d = rd.getBoundingClientRect().bottom - (navTop - 8);
       if (navTop && d > 0) window.scrollBy(0, Math.ceil(d));
@@ -3873,82 +5047,156 @@
     renderCard();
   }
 
-  var seg = $('segStudy');
-  if (seg) seg.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-v]'); if (!b) return;
-    seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
-    b.classList.add('on');
-    $('studyDrill').hidden = b.dataset.v !== 'drill';
-    $('studyCard').hidden = b.dataset.v !== 'card';
-    // Odds is odds.js's (the calculator); it draws itself when its segment opens.
-    if ($('studyOdds')) {
-      $('studyOdds').hidden = b.dataset.v !== 'odds';
-      if (b.dataset.v === 'odds' && window.OddsUI) window.OddsUI.render();
-    }
-    if ($('studyLib')) {
-      $('studyLib').hidden = b.dataset.v !== 'lib';
-      if (b.dataset.v === 'lib' && $('libArticles')) $('libArticles').innerHTML = refHtml('library');
-    }
-    // Free/Pro line: the app shell re-locks Drill and Library after this switch. Guarded so
-    // this file still runs standalone under test_ui_smoke, where the shell never loads.
-    if (window.applyStudyLock) window.applyStudyLock();
-    if (b.dataset.v === 'drill') keepSpotInView();
-  });
+  /* ---- THE DRILL WINDOW (the home round, HOME-2026-12-15 §5.2, §15.12 item 5; HOME3) ----
+     The owner, 12-15: "in practice the unhiding raise or fold and rounds of ten also aren't intuitive". The drill is a
+     window of its own (Drill, #tab-drill), pushed over the screen that asks for it: Practice's drill tiles and its flagged
+     tile, Today's hand's Practice more, Your game's Go to Practice, a guide's step (the shell's openDrillWin, app-home.js).
+     Nothing folds now: the row that hid the drill for a learner, and for everyone while Today's hand waited (CALM §15 A4),
+     went, and A4 with it, since Today's hand is never on the drill's screen. A group says which modes the window deals,
+     which street chips it shows and what the top bar calls it (its .pushhd h2, #drillTitle):
+     - pf: Preflop, no chips ("Raise or fold");
+     - post: Flop | Turn | River ("After the flop");
+     - full: Full hands, no chips ("Full hands");
+     - mine: the player's own flagged hands, the replay, no chips ("Your flagged hands").
+     openDrill(group) sets the mode to the group's first unless the mode the drill holds is in the group, and keeps a spot
+     that already belongs to it. The group lives in memory, beside the mode (which keeps its own place in stats); drawing
+     writes nothing. */
+  function foldIcon(n) { return window.PT && typeof window.PT.icon === 'function' ? window.PT.icon(n) : ''; }
+  // The window's name follows its group (the shell's top bar reads it at the push: openDrillWin asks for the group first).
+  function paintTitle() { var t = $('drillTitle'); if (t) t.textContent = tr(GROUP_TITLE[group]); }
+  // The window's own count, from its group's first answer: "12 of 15 right" over the spot (#drillHead; §5.2 keeps it inside).
+  // It counts the group's streets (stats.byMode), so Raise or fold's tile on Practice and its window say the same number.
+  // The replay has no right answer (its rows carry r: null), so it shows none. Writes nothing.
+  function groupCounts() {
+    var a = 0, c = 0;
+    GROUPS[group].forEach(function (m) { var r = stats.byMode[m]; if (r) { a += r.a; c += r.c; } });
+    return { a: a, c: c };
+  }
+  // i18n: the drill's running score: right answers of answers given, "12 of 15 right"
+  function rightOf(r) { return esc(tr('{right} of {n} right', { right: r.c, n: r.a })); }
+  function paintHead() {
+    var hd = $('drillHead');
+    if (!hd) return;
+    var r = groupCounts(), h = r.a ? '<div class="pt"><div class="pt-between drillhd"><span class="pt-tag">' + rightOf(r) + '</span></div></div>' : '';
+    if (hd.innerHTML !== h) hd.innerHTML = h;
+    hd.hidden = !h;
+  }
+  // The group's own windows: a switch of group from inside the window (the replay's last flagged hand put away) says the
+  // window's new name in the top bar too (the shell's syncHeader, app-log.js; this file alone: nothing to tell).
+  function setGroup(g) {
+    if (!GROUPS[g] || g === group) return;
+    group = g;
+    paintTitle();
+    var tab = document.getElementById('tab-drill');
+    if (tab && tab.hidden === false && typeof window.syncHeader === 'function') { try { window.syncHeader('Drill'); } catch (e) { } }
+  }
 
   // Erase all data resets the drill counters too — they live under their own key.
   window.StudyResetStats = function () { stats = freshStats(); saveStats(); renderStats(); };
   window.StudyUI = {
-    // Home's Practice row: the counter the stats line under the hand prints ("14 right of 19"), so
-    // Reset stats clears both. A close call counts as right there, and so here.
-    counts: function () { return { answered: stats.att, right: stats.cor }; },
-    // Arriving on Study: the drill is set up once, and the spot on screen gets or loses its tip.
-    render: function () { initOnce(); drillTipRepaint(); },
+    // The practice counter: the drill's answers, right of given, and with a mode one street's (stats.byMode): Practice's Raise or
+    // fold tile reads Preflop's from its first answer (the home round, HOME3), as the window's own count does. Reset stats
+    // clears them. A close call counts as right there, and so here. Reads only.
+    counts: function (m) {
+      if (m === undefined) return { answered: stats.att, right: stats.cor };
+      var r = Object.prototype.hasOwnProperty.call(stats.byMode, m) ? stats.byMode[m] : null;
+      return { answered: r ? r.a : 0, right: r ? r.c : 0 };
+    },
+    // Arriving on the Drill window: the drill is set up once, a spot drawn before PT was in is drawn again with it
+    // (cardsAgain), its name and count are drawn, and the spot on screen gets or loses its tip.
+    // HOME3, after review: a replay whose hand has left the pool since it was dealt (unflagged or marked reviewed in History,
+    // deleted, a restore; mineLive) is not shown again: the window deals on as a Next would (newScenario: the next waiting hand,
+    // or Raise or fold). Dealing writes nothing.
+    render: function () {
+      initOnce(); paintTitle();
+      if (cur && cur.mine && !mineLive(cur) && dataReady()) { pendingChain = null; newScenario(); renderStats(); }
+      paintHead(); cardsAgain(); drillTipRepaint(); ftRevive();
+    },
+    // Leaving the Drill window (another tab, a window over it): a Full hand's table goes straight to where its hand stands,
+    // so no timer runs under another screen. The section's own `hidden` is watched too (ftWire).
+    leave: function () { ftSettle(); },
     // The shell, after a tip is retired or brought back (app-ui tipRetire, Show the tips again).
     tipRepaint: drillTipRepaint,
+    // The window's group, for the shell and its tests: 'pf', 'post', 'full' or 'mine'.
+    group: function () { return group; },
     // Home's today's hand (app-home renderDaily): the pick and the words; Home keeps the answer.
-    daily: { ready: dailyReady, spot: dailySpot, view: dailyView, share: dailyShareWords },
-    // Today's hand's "Practice more": the Drill segment, and on the free tier a spot that answers.
-    // Start here's "Practice raise or fold" (pf true) asks for Preflop on Pro too.
-    openDrill: function (pf) {
-      initOnce();
-      var d = document.querySelector && document.querySelector('#segStudy [data-v="drill"]');
-      if (d && !d.classList.contains('on') && d.click) d.click();
-      if ((pf || !cardPro()) && mode !== 'pf' && dataReady()) {   // exactly what a Preflop mode-chip tap does
-        mode = 'pf'; stats.mode = 'pf'; saveStats(); pendingChain = null;
-        renderModeSel(); newScenario(); renderStats();
+    daily: { ready: dailyReady, spot: dailySpot, view: dailyView, share: dailyShareWords, table: function (s) { return pfTable(Object.assign({}, s, { daily: true })); } },
+    // The Drill window's group (the home round, HOME-2026-12-15 §15.12 item 5): its name, its chips and the mode it deals.
+    // The shell's openDrillWin (app-home.js) asks for it and then pushes the window: pf → Preflop, post → Flop (or the
+    // street the drill already holds), full → Full hands, mine → one of the player's flagged hands (the drill when none is
+    // left to replay: never an empty window). A spot that already belongs to the group stays as it is.
+    // The old call, no group (or true: Preflop on Pro too), came from a screen that had the drill under it; the drill is a
+    // window now, so with the shell there it opens the window (openDrillWin calls back here with a group), and on its own
+    // (test_ui_smoke runs this file alone) it sets the mode as before.
+    openDrill: function (g) {
+      if (typeof g !== 'string') {
+        g = g === true || !cardPro() ? 'pf' : groupOf(mode);
+        if (typeof window.openDrillWin === 'function') return window.openDrillWin(g);
       }
+      initOnce();
+      if (!GROUPS[g]) g = 'pf';
+      if (g === 'mine' && !myReviewHands().length) g = 'pf';
+      var was = group;
+      group = g;
+      paintTitle();
+      if (g === 'mine') {
+        // A new visit asks each waiting hand once (mineSeen). The spot on screen stays only while it is the replay's and its
+        // hand still waits (mineLive): unflagged, reviewed or deleted elsewhere since, it went on being shown under "You
+        // flagged this one." while the tile counted the others (HOME3, after review).
+        if (was === 'mine' && mineLive(cur)) mineSeen = [cur.hand.id];
+        else { pendingChain = null; cur = mineScenario(); mineSeen = [cur.hand.id]; renderMine(); }
+        renderModeSel(); paintHead(); keepSpotInView();
+        return;
+      }
+      if (!dataReady()) { renderModeSel(); return; }
+      var m = inGroup(mode) ? mode : GROUPS[g][0], fresh = m !== mode || !cur || !!cur.mine || cur.mode !== m;
+      if (m !== mode) {
+        mode = m;
+        // as a chip's tap: on the free tier a locked street is a preview, never saved as the mode the drill reopens on
+        if (cardPro() || m === 'pf') { stats.mode = m; saveStats(); }
+      }
+      if (fresh) { pendingChain = null; renderModeSel(); newScenario(); renderStats(); }
+      else { renderModeSel(); paintHead(); }
       keepSpotInView();
     },
-    // Home's Start here, "Starting-hand charts": the Cards segment on the free chart, first in at
-    // 100bb (the seat stays the one last picked), on both tiers.
+    // The Charts window on the free chart (the shell's startHere('card'): Game night's tools, a guide's step, a lesson's way
+    // out, the cheat sheet), first in at 100bb (the seat stays the one last picked), on both tiers.
     openChart: function () {
       initOnce();
-      var c = document.querySelector && document.querySelector('#segStudy [data-v="card"]');
-      if (c && !c.classList.contains('on') && c.click) c.click();
       if (dataReady()) { cDepth = 100; cSit = 'open'; cTouched = false; renderCard(); }
     },
-    // The shell calls this when the Study tab is opened from another tab (never on a Back, which
-    // returns to the lock the player left from, and never on a tap of the lit tab). On the free
-    // tier a locked mode or chart is a preview, not where Study reopens: one curious tap on "Flop"
-    // used to bring a player back, that visit and the next morning, to a hand that cannot be
-    // answered, and Cards stayed on "This chart comes with Pro" (the 1.2 first-use audit).
+    // The Charts window (2026-12-10; it was the Cards segment): drawn on the chart last picked, How these are made under it.
+    showCharts: function () {
+      initOnce();
+      if (dataReady()) renderCard();
+    },
+    // The guides on Learn (2026-12-10; they were the Guides segment): the Concepts list, which follows the tier.
+    renderLib: function () {
+      if (!dataReady() || !$('libArticles')) return;
+      $('libArticles').innerHTML = refHtml('library');
+    },
+    // The shell calls this when the Drill window opens from another screen (never on a Back, which returns to the spot the
+    // player left, and never on a tap of the lit tab). Rewritten 2026-12-15 (HOME3): it put a free player's locked street back
+    // on Preflop, since one curious tap on "Flop" used to bring them back, that visit and the next morning, to a hand that
+    // cannot be answered (the 1.2 first-use audit). A street is now chosen by the tile that opens its window ("After the flop:
+    // 1 free hand a day", with its lock), and a window is kept for its day only (the shell's TAB_MEM), so the street the
+    // window deals stays; only a mode outside the window's group (a restore read another one back) goes to the group's first.
     enter: function () {
       if (!initOnce.done || !dataReady() || cardPro()) return;
-      cTouched = false;                 // Cards: the free chart again (refreshTier redraws it)
-      if (mode === 'pf') return;
-      // Today's free hand is not a preview: a player who leaves a free Full hand between its
-      // decisions (to log a hand at the table) comes back to the decision they left (1.2 review).
-      if (cur && cur.taste && !cur.loading && TASTE_MODES[mode]) return;
-      mode = 'pf'; stats.mode = 'pf'; saveStats(); pendingChain = null;
+      cTouched = false;                 // Charts: the free chart again (refreshTier redraws it)
+      if (group === 'mine' || inGroup(mode)) return;
+      mode = GROUPS[group][0];
+      if (mode === 'pf') { stats.mode = 'pf'; saveStats(); }
+      pendingChain = null;
       renderModeSel(); newScenario(); renderStats();
     },
-    // The shell calls this after it opens Study on the Drill, once the page is laid out.
+    // The shell calls this after it opens the Drill window, once the page is laid out.
     keepInView: function () { var d = $('studyDrill'); if (d && !d.hidden) keepSpotInView(); },
     // A purchase, restore or refund changes what is locked in Cards and the Library; the shell
     // calls this from applyStudyLock.
     refreshTier: function () {
       if (!initOnce.done || !dataReady()) return;
-      $('cardRef').innerHTML = refHtml(); renderCard();
+      renderCard();
       if ($('libArticles')) $('libArticles').innerHTML = refHtml('library');
       // The Drill's mode locks, its filter, its stats (the free 3-bet counter) and the dimmed
       // answers all follow the tier. A spot already on screen keeps its deal.
@@ -3974,14 +5222,18 @@
         else sp.innerHTML = postSpotHtml(cur);
       }
     },
-    // Called when the "your leaks" card is tapped: jump straight to one of them.
-    drillMyHands: function () {
-      var spot = mineScenario();
-      if (!spot) return false;
-      var db2 = document.querySelector && document.querySelector('#segStudy [data-v="drill"]');
-      if (db2 && !db2.classList.contains('on') && db2.click) db2.click();
-      cur = spot; renderMine();
-      return true;
+    // Rewritten 2026-12-15 (the home round's merge, after review): drillMyHands went. The flagged-hands card it dealt for became
+    // Practice's flagged tile (HOME3), which opens the replay through the shell's openDrillWin('mine') and openDrill above, so
+    // only test_app called it.
+    // Whether the Drill window, as it stands, holds a hand that answers for this player (HOME3, after review). The shell asks
+    // before the tab bar brings the window back (app-log.js keptOpen): the 1.2 first-use audit's rule, that coming back to
+    // practice never lands a free player on a hand that cannot be answered, kept for the kept window. Always true on Pro, in
+    // Raise or fold (its first-in spots answer on free) and in the replay; on free, After the flop and Full hands only while
+    // today's free hand is the spot (a Full hand's next decision answers too), or is still to come, or a flagged hand of your
+    // own is on screen. Reads only.
+    answers: function () {
+      if (cardPro() || group === 'pf' || group === 'mine') return true;
+      return !!(cur && (cur.taste || cur.mine)) || tasteOpen();
     },
     // Today's free hand from Pro's after-the-flop practice (David 11-16): {available} is true on the
     // free tier until a hand is answered today (local day). Reads the drill log; writes nothing.
@@ -3992,27 +5244,35 @@
     setRealPool: function (p) { REAL_POOL = p; REAL_ERR = false; },
     setRealHands: function (p) { REAL_HANDS = p; REAL_HANDS_ERR = false; }, handAt: handAt, handScenario: handScenario,
     gradePF: gradePF, aggrInfo: aggrInfo, realAlts: realAlts, realScore: realScore, engWhy: engWhy, tailHtml: tailHtml, realAllIn: realAllIn, realIdeal: realIdeal, realScenario: realScenario, mineCut: mineCut, mineHold: mineHold, mineAction: mineAction, realSpotHtml: realSpotHtml, quietFolds: quietFolds, rangeTxt: rangeTxt, mineWho: mineWho,
-    scenarioFree: scenarioFree, cur: function () { return cur; }, setCur: function (s) { cur = s; renderScenario(); },
+    scenarioFree: scenarioFree, cur: function () { return cur; }, setCur: function (s) { cur = s; renderScenario(); }, pfFig: pfFig,
     pfAsk: pfAsk, verdict: verdict, realVerdict: realVerdict, realOptions: realOptions, optBtns: optBtns,
     dailySpot: dailySpot, dayNum: dayNum, dailyPlan: dailyPlan, dailyTurn: dailyTurn, dailyDeck: dailyDeck, dailyPool: dailyPool, dailyJudge: dailyJudge,
     dailyClean: dailyClean, dailyLine: dailyLine, dailyTurns: dailyTurns, dailyActs: dailyActs, dailyHeroes: dailyHeroes, dailyReason: dailyReason, dailyTurnLine: dailyTurnLine, dailyFam: dailyFam,
     opensClean: opensClean, DAILY_FAMS: DAILY_FAMS, DAILY_WEEK: DAILY_WEEK, DAILY_SEATS: DAILY_SEATS, DAILY_DEPTHS: DAILY_DEPTHS, DAILY_HI: DAILY_HI, DAILY_EV_HI: DAILY_EV_HI };
   // The 1.2 Study pass (David 11-16): the free taste, the seat reasons, the chart's readout, the replay's words.
   Object.assign(window.StudyUI._test, { tasteUsedOn: tasteUsedOn, tasteTag: tasteTag, SEAT_WHY: SEAT_WHY, handName: handName,
-    cellRead: cellRead, mineWords: mineWords, freeNote: freeNote });
+    cellRead: cellRead, mineWords: mineWords });
   window.StudyUI._test.nwGloss = nwGloss;   // 1.2 RC (Pm3): the words Home's spot keeps on one line
   // The 1.2 release walk's fixes (C7 the pool printer, Sm4–Sm5 the seat reasons under a fold).
   Object.assign(window.StudyUI._test, { SEAT_WHY_FOLD: SEAT_WHY_FOLD, spotWords: spotWords, dryBoard: dryBoard });
-  // Booted straight onto Study (index.html#study, where a standalone guide's "Back to Study"
-  // goes): showTab ran in app-boot before this file loaded, so the Drill was never drawn and
-  // sat empty, no modes, no spot, no buttons. Web and PWA only; native never boots with a hash.
-  // The shell's applyStudyLock is the sign the app is here (test_ui_smoke runs this file alone).
-  var tabStudy = document.getElementById('tab-study');
-  if (typeof window.applyStudyLock === 'function' && tabStudy && tabStudy.hidden === false) { initOnce(); window.applyStudyLock(); }
+  // 2026-12: Full hands on the animated table (tools/test_fullhands.js).
+  Object.assign(window.StudyUI._test, { ft: function () { return FT; }, ftCan: ftCan, ftGood: ftGood, ftAlign: ftAlign, ftSettle: ftSettle, keepSpotInView: keepSpotInView });
+  // HOME3 (HOME-2026-12-15 §15.3): the Drill window's seat words before the seats lesson, for test_app's HOME3 pins.
+  Object.assign(window.StudyUI._test, { seatWords: seatWords, wordsOn: wordsOn, posName: posName });
+  // 2026-12 review: the stats as hydrateStats cleaned them (security-2).
+  window.StudyUI._test.stats = function () { return stats; };
+  // Booted straight onto the Drill window (a reload's hash, "#drill"): showTab ran in app-boot before this file loaded, so
+  // the drill was never drawn and sat empty, no modes, no spot, no buttons. Web and PWA only; native never boots with a
+  // hash. The shell's applyStudyLock is the sign the app is here (test_ui_smoke runs this file alone).
+  // Rewritten 2026-12-15 (HOME3): the drill left Practice's page for its own window, so the window is the one looked at.
+  var tabDrill = document.getElementById('tab-drill');
+  if (typeof window.applyStudyLock === 'function' && tabDrill && tabDrill.hidden === false) { initOnce(); paintTitle(); window.applyStudyLock(); }
   // Home's first paint ran before this file loaded, so today's hand and the Practice row's counts
   // were left out: draw Home again (it writes nothing).
   if (typeof window.renderHome === 'function') window.renderHome();
   else if (typeof window.renderDaily === 'function') window.renderDaily();
-  var tabHome = document.getElementById('tab-home');
-  if (tabHome && tabHome.classList) tabHome.classList.remove('boot');
+  // The launch veil (the body's class "boot", in index.html's markup since ROUND-2026-12-10 WP10) is not lifted here: the
+  // course's scripts load after this file, and lifting it now painted the screen without its course card or rounds for a
+  // frame or two (2026-12 review, perf-1). app-boot.js lifts it once the landing screen is drawn with everything loaded
+  // (contract C13).
 })();

@@ -3,6 +3,7 @@ const path = require('path');
 global.window = global;
 require(path.join(__dirname, '..', 'www', 'charts.js'));
 require(path.join(__dirname, '..', 'www', 'tables.js'));
+require(path.join(__dirname, '..', 'www', 'ranges.js'));   // the solve, as index.html loads it
 require(path.join(__dirname, '..', 'www', 'poker.js'));
 const H = require(path.join(__dirname, '..', 'www', 'handeval.js'));
 window.Poker.init(window.POKER_DATA);
