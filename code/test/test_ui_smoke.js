@@ -1794,7 +1794,10 @@ console.log('100bb facing a 4-bet, a cold 3-bet or a limp-reraise: QQ and JJ cal
   const T = window.StudyUI._test;
   const spot = (kind, label) => ({ mode: 'pf', kind, vseat: 'BTN', pos: 'BTN', raiser: 'CO', opener: 'EP', pos3: 'ip', depth: 100, limpers: 1, label, c1: 'As', c2: 'Kd' });
   const g = (kind, label, a) => T.gradePF(spot(kind, label), a);
-  ['vs4bet', 'cold3b', 'limpRR'].forEach(k => {
+  // Rewritten 2026-12-18 (solver v2): facing a 4-bet grades from the solve now (the known fault the round fixed), so its
+  // grades are the solve's frequencies by the one rule, with the owner's call (2026-10-09) softened onto it: folding JJ, TT
+  // or 99 where the solve calls is close, never wrong. The cold 3-bet and the limp-reraise keep the tables and their pins.
+  ['cold3b', 'limpRR'].forEach(k => {
     const jj = g(k, 'JJ', 'fold'), tt = g(k, 'TT', 'fold'), nn = g(k, '99', 'call'), qq = g(k, 'QQ', 'call');
     ok(qq.right && !qq.marginal && g(k, 'JJ', 'call').right && !g(k, 'JJ', 'call').marginal && jj.right && jj.marginal && tt.right && !tt.marginal && !nn.right,
       k + ': calling QQ and JJ is the answer, folding JJ is close (never wrong), TT folds, calling 99 is wrong');
@@ -1803,9 +1806,21 @@ console.log('100bb facing a 4-bet, a cold 3-bet or a limp-reraise: QQ and JJ cal
     const why = jj.why.replace(/<[^>]+>/g, '');
     ok(k === 'cold3b' ? /the pairs that call are QQ and JJ\./.test(why) : /call QQ and JJ \(the set-mine tier\)/.test(why), k + ': its note says "QQ and JJ" (' + why.slice(-120) + ')');
   });
-  ok(!g('vs4bet', 'QQ', 'fold').right, 'folding QQ to a 4-bet at 100bb is still wrong');
-  ok(/at 50bb: jam QQ\+ \(and AK\), no flatting this short/.test(T.gradePF(Object.assign(spot('vs4bet', 'JJ'), { depth: 50 }), 'fold').why),
-    'and at 50bb the note says what the engine does there: jam QQ+ and AK, no flatting');
+  {
+    const P = window.Poker, f4 = h => P.solveFreq(100, 'vs4bet', 'CO', 'BTN', h), soft = ['JJ', 'TT', '99'];
+    const want4 = (h, act) => { const f = f4(h), a = act === 'threebet' ? 'raise' : act; let w = P.solveGrade(f, a); if (a === 'fold' && w === 'wrong' && soft.indexOf(h) >= 0 && P.solveTop(f) === 'call') w = 'close'; return w; };
+    const got4 = (h, act) => { const x = g('vs4bet', h, act); return !x.right ? 'wrong' : x.marginal ? 'close' : 'right'; };
+    const off4 = []; ['QQ', 'JJ', 'TT', '99', 'AKo', 'AQs'].forEach(h => { if (!f4(h)) return; ['fold', 'call', 'threebet'].forEach(a => { if (got4(h, a) !== want4(h, a)) off4.push(h + ' ' + a + ': ' + got4(h, a) + ', the solve ' + want4(h, a)); }); });
+    ok(!!f4('QQ') && !!f4('JJ') && !off4.length && ['JJ', 'TT', '99'].every(h => !f4(h) || got4(h, 'fold') !== 'wrong'),
+      'vs4bet at 100bb grades from the solve (QQ ' + ['raise', 'call', 'fold'].map(a => Math.round(f4('QQ')[a] * 100)).join('/') + ', JJ ' + ['raise', 'call', 'fold'].map(a => Math.round(f4('JJ')[a] * 100)).join('/') +
+      ' all-in/call/fold), and folding JJ, TT or 99 is never wrong (the owner’s call)' + (off4.length ? ' — ' + off4.join('; ') : ''));
+    // Was: "folding QQ to a 4-bet at 100bb is still wrong"; now the solve's: wrong while it folds QQ under 10% of the time.
+    ok(f4('QQ').fold >= 0.1 || got4('QQ', 'fold') === 'wrong', 'folding QQ to a 4-bet at 100bb is still wrong (the solve folds it ' + Math.round(f4('QQ').fold * 100) + '%)');
+    const why = g('vs4bet', 'JJ', 'fold').why.replace(/<[^>]+>/g, '');
+    ok(/Of the hands you 3-bet, the solver goes all-in with ~\d+% and calls ~\d+%\.|This 4-bet is all-in\./.test(why), 'vs4bet: its note gives the solve’s shares of the hands you 3-bet (' + why.slice(-110) + ')');
+    const w50 = T.gradePF(Object.assign(spot('vs4bet', 'JJ'), { depth: 50 }), 'fold').why.replace(/<[^>]+>/g, '');
+    ok(/Of the hands you 3-bet, the solver|This 4-bet is all-in\./.test(w50), 'and at 50bb too, from the solve (' + w50.slice(-90) + ')');
+  }
 }
 
 console.log('two lines that round to the same whole percent print a decimal (COPY-5)');

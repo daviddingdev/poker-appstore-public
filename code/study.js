@@ -2693,8 +2693,11 @@
     if (s.kind === 'vs4bet') return tr('You 3-bet from the <b>{hero}</b>, <b>{raiser}</b> 4-bets (you’re {pos}) · <b>{depth}bb</b>', { hero: sc(s.vseat || '?'), raiser: posName(s.raiser, s), pos: v.pos, depth: s.depth }) + chainTag(s) + rep;
     return tr('You open {from}, <b>{raiser}</b> 3-bets (you’re {pos}) · <b>{depth}bb</b>', { from: fromSeat(s.pos, s), raiser: sc(s.raiser || '?'), pos: v.pos, depth: s.depth }) + chainTag(s) + rep;  // vs3bet
   }
-  // The small blind's first-in chart at this depth is the solve's (raise or fold), not the simpler raise / limp / fold one.
+  // The small blind's first-in chart at this depth is the solve's, not the simpler one with a big-blind ante.
   function sbSolved(depth) { return !!(P.solvedAt && P.solvedAt(depth)); }
+  // The small blind folded to answers raise, limp or fold: on the simpler charts (20 and 30bb), and where the solve limps
+  // (solver v2, 2026-12-18: at 50 and 100bb it limps a share of its hands; until then it raised or folded).
+  function sbThree(depth) { return depth >= 20 && (!sbSolved(depth) || !!(P.solveLimps && P.solveLimps(depth))); }
   // The question and the answer buttons for a preflop spot. The drill writes them into #drillQ and
   // #drillBtns; Home's daily hand into its own card. One copy of the words.
   function pfAsk(s) {
@@ -2703,9 +2706,8 @@
       btns: fold + '<button class="act call" data-a="call">' + tr('Call') + '</button>' };
     if (s.kind === 'bbopt') return { q: tr('Check or raise?'), cls: '',                 // BB option: free check or raise (never fold)
       btns: '<button class="act fold" data-a="check">' + tr('Check') + '</button><button class="act raise" data-a="raise">' + tr('Raise') + '</button>' };
-    // The small blind folded to: raise, limp or fold on the simpler charts (20 and 30bb); at 50 and 100bb raise or fold, as
-    // the solve plays it (it never limps first in; the 12-17 round, F1).
-    if (s.kind === 'open' && s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth)) return {             // SB folded-to: raise / limp / fold
+    // The small blind folded to: raise, limp or fold on the simpler charts (20 and 30bb) and where the solve limps (sbThree).
+    if (s.kind === 'open' && s.pos === 'SB' && sbThree(s.depth)) return {             // SB folded-to: raise / limp / fold
       q: s.free ? tr('Raise, limp (just call the big blind), or fold?') : tr('Raise, limp, or fold?'), cls: 'three',
       // i18n: "Limp": just call the big blind instead of raising
       btns: fold + '<button class="act call" data-a="limp">' + tr('Limp') + '</button><button class="act raise" data-a="open">' + tr('Raise') + '</button>' };
@@ -2871,20 +2873,23 @@
   /* ---- Grading from the solve (the 12-17 round, F1) ----
      Where the solve (www/ranges.js) covers the spot, poker.js's evaluators return its frequencies (v.solve, v.freq), and
      the drill grades them by one rule (poker.js): right at 30% or more or the most frequent play, close at 10% to 30%, not
-     this time under 10%. First in at 100 and 50bb (the small blind too: the solve never limps), facing one open, and
-     facing a 3-bet after you opened. Every other spot keeps the simpler tables, below. */
+     this time under 10%. First in at 100 and 50bb (the small blind's limp is its call, solver v2), facing one open, facing
+     a 3-bet after you opened and facing a 4-bet after you 3-bet (solver v2). Every other spot keeps the simpler tables. */
   function solveEvalOf(s) {
     if (!P.solvedAt || !P.solvedAt(s.depth)) return null;
     var v = s.kind === 'open' ? P.openEval(s.pos, s.depth, s.label)
       : s.kind === 'vs' ? (s.blind ? P.blindVsEval(s.blind, s.depth, s.opener, s.label) : P.vsEval(s.depth, s.opener, s.label, s.vseat))
-        : s.kind === 'vs3bet' ? P.vs3betEval(s.depth, s.pos3, s.label, s.pos, s.raiser) : null;
+        : s.kind === 'vs3bet' ? P.vs3betEval(s.depth, s.pos3, s.label, s.pos, s.raiser)
+          : s.kind === 'vs4bet' ? P.vs4betEval(s.depth, s.pos3, s.label, s.vseat, s.raiser) : null;
     return v && v.solve ? v : null;
   }
   // A play in the third person, for the reason's sentences: "the solver raises it", "3-bets", "calls", "folds". Free says
   // a 4-bet in words ("raises again").
   // i18n: what the solver does with a hand, in the third person, filling "the solver {a} it 40% of the time": raises, 3-bets (re-raises), 4-bets (raises again), calls, folds
-  var SOLVE_V3 = { Raise: trm('raises'), '3-bet': trm('3-bets'), '4-bet': trm('4-bets'), Jam: trm('goes all-in with'), call: trm('calls'), fold: trm('folds') };
+  // i18n: what the solver does with a hand, in the third person: limps (just calls the big blind from the small blind), goes all-in with (a 5-bet)
+  var SOLVE_V3 = { Raise: trm('raises'), '3-bet': trm('3-bets'), '4-bet': trm('4-bets'), Jam: trm('goes all-in with'), '5-bet jam': trm('goes all-in with'), call: trm('calls'), fold: trm('folds'), limp: trm('limps') };
   function solveVerb(s, k, free) {
+    if (k === 'call' && s.kind === 'open') return tr(SOLVE_V3.limp);   // first in, the small blind's call is a limp
     if (k !== 'raise') return tr(SOLVE_V3[k]);
     var w = aggrInfo(s).w;
     // i18n: what the solver does with a hand facing a re-raise, in words: raises again (4-bets)
@@ -2906,11 +2911,12 @@
     return tr('A mixed hand: the {solver} {a} it {p}% of the time, {b} it {q}% and {c} the rest.', v);
   }
   function gradeSolve(s, a, v) {
-    var ai = aggrInfo(s), F = v.freq, act = a === 'open' || a === 'threebet' ? 'raise' : a;
-    var top = P.solveTop(F), gr = P.solveGrade(F, act), btn = function (k) { return k === 'raise' ? (s.kind === 'open' ? 'open' : 'threebet') : k; };
+    // A limp is the first-in call; facing an all-in 4-bet, going all-in is calling it.
+    var ai = aggrInfo(s), F = v.freq, act = a === 'open' || a === 'threebet' ? (v.allIn ? 'call' : 'raise') : a === 'limp' ? 'call' : a;
+    var top = P.solveTop(F), gr = P.solveGrade(F, act), btn = function (k) { return k === 'raise' ? (s.kind === 'open' ? 'open' : 'threebet') : k === 'call' && s.kind === 'open' ? 'limp' : k; };
     // The owner's live-fold call (poker.js vs3betEval): in position at 100bb, folding one of those hands is close, never wrong.
     if (v.liveFold && act === 'fold' && gr === 'wrong') gr = 'close';
-    var word = { open: ai.w, threebet: ai.w, call: trm('Call'), fold: trm('Fold') };
+    var word = { open: ai.w, threebet: ai.w, call: trm('Call'), fold: trm('Fold'), limp: trm('Limp') };
     // A right answer is its own ideal (a mixed hand's less frequent play at 30% or more is right, and the head says ✓ to it);
     // a close or a wrong one names the solve's most frequent play.
     var ideal = gr === 'right' ? a : btn(top), free = !!s.free, mix = solveMixLine(s, F, free);
@@ -2920,15 +2926,30 @@
       var t = pc(v.t);
       if (free) {
         var seatWhy = (top === 'fold' ? SEAT_WHY_FOLD : SEAT_WHY)[s.pos];
+        // i18n: the free first-in reason from the small blind when the chart limps the hand: limp = just call the big blind
         g.plainHead = mix || (top === 'raise' ? tr('The chart raises this hand from here (about {p}% of hands).', { p: t })
+          : top === 'call' ? tr('The chart limps with this hand: it just calls the big blind.')
           : tr('The chart folds this hand from here (it raises about {p}% of hands).', { p: t }));
         g.why = !s.daily && seatWhy ? '<span class="fbreason">' + seatWhy + '</span>' : '';
         return g;
       }
       // i18n: the reason for a first-in answer on Pro: {a} what the solver does ("raises", "folds"), {hand} hand notation (A5s)
       g.why = (mix || tr('The solver {a} {hand} here.', { a: solveVerb(s, top, false), hand: esc(s.label) })) + ' <span class="dim">' +
-        // i18n: after a first-in answer on Pro: {t} the share of all hands the solver raises from this seat
-        tr('From this seat the solver raises ~{t}% of hands.', { t: t }) + '</span>';
+        (v.limp > 0
+          // i18n: after a first-in answer from the small blind on Pro: {t} the share of all hands the solver raises, {l} the share it limps (just calls the big blind)
+          ? tr('From the small blind the solver raises ~{t}% of hands and limps ~{l}%.', { t: t, l: pc(v.limp) })
+          // i18n: after a first-in answer on Pro: {t} the share of all hands the solver raises from this seat
+          : tr('From this seat the solver raises ~{t}% of hands.', { t: t })) + '</span>';
+      return g;
+    }
+    if (s.kind === 'vs4bet') {
+      var s4 = { tb: pc(v.tb), c: pc(v.call - v.tb), a: solveVerb(s, 'raise', false) };
+      g.why = (mix || tr('The solver {a} {hand} here.', { a: solveVerb(s, top, false), hand: esc(s.label) })) + ' <span class="dim">' +
+        (v.allIn
+          // i18n: after a facing-a-4-bet answer when the 4-bet is all-in: {c} the share of the hands you 3-bet that call it
+          ? tr('This 4-bet is all-in. Of the hands you 3-bet, the solver calls ~{c}%.', s4)
+          // i18n: after a facing-a-4-bet answer: {a} the all-in re-raise in the third person ("goes all-in with"); {tb} and {c} shares of the hands you 3-bet
+          : tr('Of the hands you 3-bet, the solver {a} ~{tb}% and calls ~{c}%.', s4)) + '</span>';
       return g;
     }
     var sh = { tb: pc(v.tb), c: pc(v.call - v.tb) };
@@ -3819,12 +3840,17 @@
   function fixSeats() {
     if (CH_SEATS.indexOf(cPos) < 0 || cPos === 'BB') cPos = 'BTN';
     if (CH_SEATS.indexOf(cYou) < 1) cYou = 'BB';
-    var ops = seatsBefore(cYou);
+    var ops = openersOf(cYou);
     if (ops.indexOf(cOpener) < 0) cOpener = ops.indexOf('BTN') >= 0 ? 'BTN' : ops[ops.length - 1];
     var th = seatsAfter(cPos);
     if (th.indexOf(cThree) < 0) cThree = th.indexOf('BTN') >= 0 ? 'BTN' : 'BB';
   }
   function solvedAt(depth) { var R = window.PreflopRanges; return R && typeof R.has === 'function' && R.has(depth) ? R : null; }
+  // Solver v2 (2026-12-18): the small blind may limp, and the big blind's answer to it is a chart of its own. On "Facing a
+  // raise" with you in the big blind, the raiser's row ends with "SB limps" (cOpener 'SBL') where the solve has it.
+  function limpSolved(depth) { var R = solvedAt(depth); return !!(R && R.depths[depth] && R.depths[depth].vsLimp); }
+  function openersOf(you) { return seatsBefore(you).concat(you === 'BB' && limpSolved(cDepth) ? ['SBL'] : []); }
+  function limpChart() { return cSit === 'vs' && cYou === 'BB' && cOpener === 'SBL'; }
 
   function selRow(items, attr, val, locked) {
     return items.map(function (it) {
@@ -3851,7 +3877,11 @@
     // access-copy/seat-codes-before-lesson, BRIEF rule 7). Free (1.2.1): each chip is the seat's word over its code, small,
     // in Log's seat-button words (Early, Middle, Cutoff, Button, Small blind, Big blind). Pro: the codes.
     var plain = free && !seatsTaught();
-    function chip(p) { return { v: p, t: free ? '<span class="sn">' + esc(tr(CHIP_WORD[p])) + '</span>' + (plain ? '' : '<span class="sc">' + sc(p) + '</span>') : sc(p) }; }
+    function chip(p) {
+      // i18n: a chip on the charts' raiser row: the small blind limped (just called the big blind) instead of raising
+      if (p === 'SBL') return { v: p, t: free ? '<span class="sn">' + esc(tr('Small blind limps')) + '</span>' : esc(tr('SB limps')) };
+      return { v: p, t: free ? '<span class="sn">' + esc(tr(CHIP_WORD[p])) + '</span>' + (plain ? '' : '<span class="sc">' + sc(p) + '</span>') : sc(p) };
+    }
     // A row of seats under its label. In words each label is a line of its own over its chips (.lab), three chips to a
     // line, two and two when there are four (the WP10 review: beside its label a row of words ran past the card at 390).
     function row(label, attr, seats, val) {
@@ -3867,7 +3897,7 @@
         : '<div class="sel sub seats"><span class="sl">' + tr('You:') + '</span>' + selRow(pos, 'p', cPos) + '</div>';
     } else if (cSit === 'vs') {
       // i18n: the charts' seat rows: your seat, and the seat of the player who raised first ("Raise from:")
-      html += row(tr('You:'), 'u', CH_SEATS.slice(1), cYou) + row(tr('Raise from:'), 'o', seatsBefore(cYou), cOpener);
+      html += row(tr('You:'), 'u', CH_SEATS.slice(1), cYou) + row(tr('Raise from:'), 'o', openersOf(cYou), cOpener);
     } else {
       // i18n: the charts' seat rows facing a re-raise (3-bet): the seat you raised from, then the seat that re-raised you
       html += row(tr('You raised:'), 'p', P.POS, cPos) + row(free ? tr('Re-raise from:') : tr('3-bet from:'), 't', seatsAfter(cPos), cThree);
@@ -3914,6 +3944,7 @@
     var R = solvedAt(cDepth), out = { solved: false, raise: [], call: [], fold: [], w: [] }, ch = null, wr = null, i;
     if (R) {
       if (cSit === 'open') ch = R.get(cDepth, 'open', SOLVE_SEAT[cPos]);
+      else if (limpChart()) ch = R.get(cDepth, 'vsLimp', 'SB>BB');
       else if (cSit === 'vs') ch = R.get(cDepth, 'vsOpen', SOLVE_SEAT[cOpener] + '>' + SOLVE_SEAT[cYou]);
       else { ch = R.get(cDepth, 'vs3bet', SOLVE_SEAT[cPos] + '>' + SOLVE_SEAT[cThree]); var op = R.get(cDepth, 'open', SOLVE_SEAT[cPos]); wr = op && op.raise; }
     }
@@ -3943,11 +3974,14 @@
   }
   // The small blind's simpler first-in charts (20 and 30bb, a big-blind ante) are the ones with limps: their limp cells carry a
   // dark ring as well as the green (beside the raise colour the hue alone did not tell them apart).
-  function sbLimpChart() { return cSit === 'open' && cPos === 'SB' && cDepth >= 20 && !solvedAt(cDepth); }
+  // Solver v2 (2026-12-18): the solve's small blind limps too, so its chart rings them the same way.
+  function sbLimpChart() { return cSit === 'open' && cPos === 'SB' && cDepth >= 20 && (!solvedAt(cDepth) || !!(P.solveLimps && P.solveLimps(cDepth))); }
   // The actions' names on this chart, lower case: what a cell of that colour does with the hand.
   // i18n: the chart's actions, lowercase: "raise", "3-bet", "4-bet", "all-in"; "limp" = just call the big blind
   function actName(k) {
     if (k === 'fold') return actW(trm('fold'));
+    // i18n: the big blind's actions facing a limp: check (no bet to call) or raise
+    if (limpChart()) return k === 'call' ? actW(trm('check')) : actW(trm('raise'));
     if (k === 'call') return cSit === 'open' ? (cardPro() ? tr('limp') : tr('limp (just call)')) : actW(trm('call'));
     if (cSit === 'open') return cDepth === 10 ? tr('all-in') : actW(trm('raise'));
     if (cSit === 'vs3') return cDepth <= 20 ? tr('4-bet all-in') : tr('4-bet');
@@ -3978,7 +4012,7 @@
 
   // The bar over the grid: each action's share of the hands in the range, and the key to the colours.
   function barHtml(D) {
-    var s = chartShares(D), acts = ['raise', 'call', 'fold'].filter(function (k) { return k === 'fold' || s[k] > 0 || D[k].some(function (x) { return x > 0; }); });
+    var s = chartShares(D), acts = ['raise', 'call', 'fold'].filter(function (k) { return k === 'fold' && !limpChart() || s[k] > 0 || D[k].some(function (x) { return x > 0; }); });
     var cls = { raise: 'r', call: 'c', fold: 'f' };
     // i18n: over the chart: what the shares are of; "the hands you raised" = facing a re-raise, only the hands you raised first count
     var of = cSit === 'vs3' ? tr('of the hands you raised') : tr('of all hands');
@@ -4049,6 +4083,8 @@
       // i18n: facing a re-raise: {seat} where you raised from ("in the cutoff"), {who} the seat that re-raised ("the button"), {depth} the stack in big blinds
       return tr('you raised {seat}, {who} 3-bets, {depth}bb', v);
     }
+    // i18n: facing a limp: you are in the big blind and the small blind limped (just called); {depth} the stack in big blinds
+    if (limpChart()) return tr('in the big blind, the small blind limps, {depth}bb', v);
     v.seat = cellSeat(cYou); v.who = SEAT_WORD[cOpener];
     // i18n: facing a raise: {seat} where you sit ("on the button"), {who} the seat that raised first ("the cutoff"), {depth} the stack in big blinds
     return tr('{seat}, {who} raises, {depth}bb', v);
@@ -4089,13 +4125,18 @@
     if (!cardPro()) {
       v.seat = seatsTaught() ? seatTerm(cPos) : esc(SEAT_WORD[cPos]); v.depth = T('bb', cDepth + 'bb');
       if (cPos === 'SB') {
-        $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: only the big blind is left. Raise about <b>{raise}%</b> of hands and fold the rest.', v);
+        $('cardMeta').innerHTML = s.call > 0
+          // i18n: the free small-blind chart's line when the chart limps some hands: limp = just call the big blind
+          ? tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: only the big blind is left. Raise about <b>{raise}%</b> of hands, limp (just call the big blind) with about <b>{call}%</b> and fold the rest.', v)
+          : tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: only the big blind is left. Raise about <b>{raise}%</b> of hands and fold the rest.', v);
         return;
       }
       $('cardMeta').innerHTML = tr('First in (everyone before you has folded) from <b>{seat}</b>, {depth} deep: raise about <b>{raise}%</b> of hands and fold the rest.', v);
       return;
     }
     if (cSit === 'open') { v.seat = cap1(SEAT_WORD[cPos]); $('cardMeta').innerHTML = tr('<b>{seat}</b>, {depth}bb: everyone before you folded.', v); return; }
+    // i18n: the line under the big blind's chart facing a limp: {depth} the stack in big blinds
+    if (limpChart()) { $('cardMeta').innerHTML = tr('<b>The small blind</b> limps (just calls), and you are in the big blind, {depth}bb. Check or raise; there is nothing to fold to.', v); return; }
     if (cSit === 'vs') {
       v.who = cap1(SEAT_WORD[cOpener]); v.seat = SEAT_WORD[cYou];
       $('cardMeta').innerHTML = tr('<b>{who}</b> raises first, the rest fold to <b>{seat}</b>, {depth}bb.', v);
@@ -4112,15 +4153,27 @@
     var conv = M && M.convergence ? M.convergence.filter(function (c) { return c.depth === cDepth; })[0] || M.convergence[0] : null;
     var gain = conv ? (conv.maxGainMbb != null ? conv.maxGainMbb : conv.nashConvMbb) : null;
     var li = function (h, t) { return '<li><b>' + h + '</b> ' + t + '</li>'; };
+    var pf = M && M.postflop && M.postflop.flops ? M.postflop : null;   // solver v2: the postflop solve's calibration
     return '<ul class="reads howbody">' +
       // i18n: How these are made (Charts): the solved game, said for players who know the rules
       li(tr('The game.'), tr('Six players with 100 big blinds each (and a second solve at 50), blinds of 0.5 and 1, no ante, no rake.')) +
-      li(tr('Bet sizes.'), tr('A first raise is 2.5 big blinds (3 from the small blind). A re-raise (3-bet) is 3 times the raise when you act last after the flop and 4 times when you act first. Raising again (4-bet) is 2.2 times that; the raise after it is all-in.')) +
-      li(tr('What is simpler.'), tr('The small blind never just calls first in. At most two players see the flop, three when the big blind calls behind a caller. Nobody calls a re-raise cold.')) +
-      li(tr('After the flop.'), tr('Not played out. Each pot is shared by the two hands’ chance to win ({equity}), moved for position, for how well a hand plays (suited, connected, a pair) and for the chips still behind.', { equity: T('equity', tr('equity')) })) +
+      li(tr('Bet sizes.'), tr('A first raise is 2.5 big blinds (3 from the small blind). A re-raise (3-bet) is 3 times the raise when you act last after the flop and 4 times when you act first. Raising again (4-bet) is 2.2 times that; the raise after it is all-in.') +
+        // i18n: How these are made (Charts), solver v2: the small blind may limp (just call the big blind) when everyone else folds
+        (pf ? ' ' + tr('The small blind may also limp (just call); the big blind raises a limp to 4 big blinds.') : '')) +
+      li(tr('What is simpler.'), pf
+        // i18n: How these are made (Charts), solver v2: what the solved game leaves out before the flop
+        ? tr('At most two players see the flop, three when the big blind calls behind a caller. Nobody calls a re-raise cold.')
+        : tr('The small blind never just calls first in. At most two players see the flop, three when the big blind calls behind a caller. Nobody calls a re-raise cold.')) +
+      li(tr('After the flop.'), pf
+        // i18n: How these are made (Charts), solver v2: how play after the flop was worked out; {flops} a number of flops
+        ? tr('Played out by the app’s own postflop solver for every pot two players see: real cards on {flops} flops, with sampled turns and rivers, two bet sizes on each street plus all-in, and a raise on every street. How each hand did there sets how it shares the pot. A pot three players see uses a simpler estimate.', { flops: pf.flops })
+        : tr('Not played out. Each pot is shared by the two hands’ chance to win ({equity}), moved for position, for how well a hand plays (suited, connected, a pair) and for the chips still behind.', { equity: T('equity', tr('equity')) })) +
       li(tr('How it is solved.'), (gain != null ? tr('By repeated self-play (counterfactual regret minimisation) until no player could gain more than {g} thousandths of a big blind a hand by playing differently.', { g: locDec(gain) }) : '') +
         (M && M.date ? ' ' + tr('Made {date}.', { date: esc(M.date) }) : '')) +
-      li(tr('How to read it.'), tr('A mixed hand sits near the edge of a range, where either action is close. A full solver plays out every street with more bet sizes; its charts differ in places, most at those edges.')) +
+      li(tr('How to read it.'), pf
+        // i18n: How these are made (Charts), solver v2: what a commercial solver does beyond ours, plainly
+        ? tr('A mixed hand sits near the edge of a range, where either action is close. A full solver plays every flop, turn and river with more bet sizes, and can add rake; its charts differ in places, most at those edges.')
+        : tr('A mixed hand sits near the edge of a range, where either action is close. A full solver plays out every street with more bet sizes; its charts differ in places, most at those edges.')) +
       // i18n: How these are made (Charts): how Practice, Today's hand and the lessons grade an answer against these charts (the 12-17 round, F1)
       li(tr('How Practice grades it.'), tr('Practice, Today’s hand and the lessons grade by these charts: a play the chart makes 30% of the time or more, or its most frequent play, is right; 10% to 30% is close; less is not this time.')) +
       '</ul>';
@@ -4593,7 +4646,7 @@
   function dailyFam(s) { return s.kind === 'calljam' || s.kind === 'vs3bet' ? s.kind : s.depth === 100 ? 'first100' : s.depth <= 12 ? 'first10' : 'firstMid'; }
   // The free drill deals first in and the re-raise at 100bb; every other depth, and the all-ins, are Pro's.
   function dailyIsPro(s) { return s.depth !== 100; }
-  function dailyActs(s) { return s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && s.depth >= 20 && !sbSolved(s.depth) ? ['fold', 'limp', 'open'] : ['fold', 'open']; }
+  function dailyActs(s) { return s.kind === 'calljam' ? ['fold', 'call'] : s.kind === 'vs3bet' ? ['fold', 'call', 'threebet'] : s.pos === 'SB' && sbThree(s.depth) ? ['fold', 'limp', 'open'] : ['fold', 'open']; }
   function opensClean(seat, depth, label) { var v = P.openEval(seat, depth, label); return v.in && !v.marginal; }
   function dailyHeroes(pos3, depth, label) { return Object.keys(DAILY_SEATS[pos3]).filter(function (h) { return opensClean(h, depth, label); }); }
   // The one button the drill grades right on both tiers, or null: two right, one close, or the tiers
