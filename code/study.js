@@ -733,13 +733,7 @@
       : net < 0 ? trn('this player lost <b>{n} big blind</b> · the other player had {cards}', 'this player lost <b>{n} big blinds</b> · the other player had {cards}', a, v)
         : tr('the pot was <b>split</b> · the other player had {cards}', v);
   }
-  // i18n: what the player in the real hand did at this decision, on the free hand
-  function tasteActual(a) {
-    return a === 'check' ? tr('<b>In the real hand</b> this player <b>checked</b>.') : a === 'bet' ? tr('<b>In the real hand</b> this player <b>bet</b>.')
-      : a === 'fold' ? tr('<b>In the real hand</b> this player <b>folded</b>.') : a === 'call' ? tr('<b>In the real hand</b> this player <b>called</b>.')
-        : a === 'raise' ? tr('<b>In the real hand</b> this player <b>raised</b>.') : tr('<b>In the real hand</b> this player played <b>{act}</b>.', { act: a });
-  }
-  // The line over an after-the-flop spot on the free tier: today's free hand, or the preview once it is used.
+  // The line under an after-the-flop spot's answers on the free tier: today's free hand, or the preview once it is used.
   function tasteTag(s) {
     if (cardPro() || !s || s.mine || s.loading || s.mode === 'pf' || s.mode === 'odds') return '';
     // i18n: over an after-the-flop practice spot on the free tier: the one hand a day that answers for real
@@ -1083,8 +1077,8 @@
   // i18n: answer-button labels, poker actions (the verbs)
   function realOptions(e) {
     if (e.decision !== 'fcr') return [{ label: tr('Check'), act: 'check' }, { label: tr('Bet'), act: 'bet' }];
-    return realAllIn(e) ? [{ label: tr('Fold'), act: 'fold' }, { label: tr('Call'), act: 'call' }]
-      : [{ label: tr('Fold'), act: 'fold' }, { label: tr('Call'), act: 'call' }, { label: tr('Raise'), act: 'raise' }];
+    var call = { label: tr('Call'), act: 'call', amt: locDec(e.toCall) };      // the call says its price (2026-12-26)
+    return realAllIn(e) ? [{ label: tr('Fold'), act: 'fold' }, call] : [{ label: tr('Fold'), act: 'fold' }, call, { label: tr('Raise'), act: 'raise' }];
   }
   function realScenario(street) {
     // River mode has no Filter-spots UI, so a focus set in flop/turn mode must not
@@ -1669,29 +1663,114 @@
     var w = ip ? tr('in position') : tr('out of position');
     return cardPro() && seatsTaught() ? esc(w) : T(ip ? 'IP' : 'OOP', w);
   }
-  // The situation, one short line (the 18th round; the owner, 12-18: "the postflop stuff can try to simplify even more ... to
-  // cut more words as possible"): where you sit and your position, and facing a bet what it costs to call. Who bet, how much,
-  // who checked, the pot and that you act are the table's (each seat's tag, the middle, your "To act"), so the line no longer
-  // says them again ("Lee bets 4bb into 9bb.", "Lee checks to you.", "... and act first."). Amounts in big blinds.
-  function nowHtml(s, nmap) {
-    var e = s.e, ip = !!e.heroIP;
-    var seat = seatsTaught() && SEAT_AT[e.heroPos] ? tr(SEAT_AT[e.heroPos]) : '', pw = posWords(ip);
-    // i18n: under a practice table, where you sit: {seat} "on the button (BTN)", {pos} "in position" or "out of position"
-    var where = seat ? tr('You’re {seat}, {pos}.', { seat: seat, pos: pw })
-      // i18n: under a practice table before the seats lesson: {pos} "in position" or "out of position"
-      : tr('You’re {pos}.', { pos: pw });
-    if (e.decision !== 'fcr' || !(e.toCall > 0)) return where;
-    // i18n: under a practice table facing a bet or a raise: what it costs you to stay in, in big blinds ("4bb to call."); the
-    // bet itself is on the other player's tag on the table
-    return tr('<b>{call}bb</b> to call.', { call: locDec(e.toCall) }) + sentSp() + where;
+  // The pot in the middle at a spot's decision, in big blinds, as the plate draws it: a Full hand's or a Postflop spot's; the
+  // pool's own pot less the bet you face with no table up.
+  function intoOf(s) {
+    var p = ftPlate(s), e = s.e;
+    if (p == null && stOn(s) && STL.fig.st && STL.fig.st.pot > 0) p = Math.round(STL.fig.st.pot / (Number(STL.fig.rp.unit) > 0 ? Number(STL.fig.rp.unit) : 1) * 10) / 10;
+    return p != null ? p : Math.round((e.pot - e.toCall) * 10) / 10;
   }
-  // The words under a table: small lines first (the free hand's, a Full hand's decision count), then the situation. The action
-  // so far is the table's own line, just over them (F2: no second "Hand so far" here).
+  // What you hold now, in words, inside "You have {hand}.": the hand your cards make with the board, and the draw. A pair or
+  // better that is only the board's is not yours. '' where the hand cannot be named (the drill then says nothing).
+  function holdWords(e) {
+    var Ex = window.Exercises, lab = String(e.label || '').split(' + '), last = e.street === 'river', own, h = '';
+    if (!Ex || typeof Ex.sayHand !== 'function') return '';
+    var has = function (w) { return lab.indexOf(w) >= 0; };
+    own = lab.some(function (l) { return !/^(no pair|\d overcards?|(backdoor )?flush draw|backdoor flush|gutshot|open-ender|board trips|\(paired board\))$/.test(l); });
+    try { if (own) h = Ex.sayHand(e.heroCards.match(/../g).concat(e.board)); } catch (err) { h = ''; }
+    if (own && !h) return '';
+    var dr = [];
+    if (!last) {
+      // i18n: what you hold after the flop, inside "You have {hand}.": one card short of a flush
+      if (has('flush draw')) dr.push(tr('a flush draw'));
+      // i18n: what you hold after the flop, inside "You have {hand}.": four in a row, open at both ends
+      if (has('open-ender')) dr.push(tr('an open-ended straight draw'));
+      // i18n: what you hold after the flop, inside "You have {hand}.": a straight draw missing one card in the middle
+      else if (has('gutshot')) dr.push(tr('a gutshot straight draw'));
+    }
+    if (h) dr.unshift(h);
+    // i18n: what you hold after the flop, inside "You have {hand}.": the board has a pair (everyone's), your two cards add nothing
+    else if (!dr.length && (has('(paired board)') || has('board trips'))) dr.push(tr('no pair of your own'));
+    // i18n: what you hold after the flop, inside "You have {hand}.": two cards higher than every card on the board, no pair
+    else if (!dr.length) dr.push(has('2 overcards') && !last ? tr('two overcards and no pair') : tr('no pair'));
+    // i18n: joins what you hold, a hand and a draw: "a pair of fives and a flush draw"
+    return dr.length === 1 ? dr[0] : tr('{a} and {b}', { a: dr.slice(0, -1).join(', '), b: dr[dr.length - 1] });
+  }
+  // The situation, over the table (rewritten 2026-12-26; the owner, on this screen: "these drills are still weird to follow. not
+  // sure how to make it more clear"). The spot was told in five places (plates, chips, the action line, "4bb to call. You're out
+  // of position.", the question), none of them first. Now the screen is read top down: one sentence says what just happened
+  // ("Maya bets 1.4bb into 4.4bb."), one says what you hold and where you act; the table is its picture; the answers follow,
+  // the call with its price on it.
+  function nowHtml(s, nmap) {
+    var e = s.e, ip = !!e.heroIP, fb = e.decision === 'fcr' ? facedBet(e) : null, vill = esc(nmap[e.villPos] || seatTxt(e.villPos)), say;
+    if (e.decision === 'fcr' && realAllIn(e)) {
+      // i18n: over a practice table, what you face: {vill} the other player ("Maya", "BTN") put in everything; {call} what a call costs, in big blinds
+      say = tr('{vill} goes all-in. It’s {call}bb to call.', { vill: vill, call: locDec(e.toCall) });
+    } else if (fb && fb.raise) {
+      // i18n: over a practice table, what you face: {vill} the other player ("Maya", "BTN"), {to} the size they raised to, {call} what it costs you to stay in, in big blinds
+      say = tr('{vill} raises to {to}bb. It’s {call}bb more to you.', { vill: vill, to: locDec(fb.to), call: locDec(e.toCall) });
+    } else if (e.decision === 'fcr') {
+      // i18n: over a practice table, what you face: {vill} the other player ("Maya", "BTN"), {n} their bet and {pot} the pot before it, in big blinds
+      say = tr('{vill} bets {n}bb into {pot}bb.', { vill: vill, n: locDec(e.toCall), pot: locDec(intoOf(s)) });
+    // i18n: over a practice table, nobody has bet and it is your turn: {vill} the other player ("Maya", "BTN")
+    } else say = ip ? tr('{vill} checks to you.', { vill: vill }) : tr('You act first.');
+    var hold = holdWords(e);
+    return '<b class="dsay">' + say + '</b>' +
+      // i18n: over a practice table: {hand} what you hold with the board ("a pair of fives and a flush draw")
+      '<span class="dhold">' + (hold ? tr('You have {hand}.', { hand: esc(hold) }) + sentSp() : '') +
+      // i18n: over a practice table: {pos} "in position" or "out of position"
+      tr('You’re {pos}.', { pos: posWords(ip) }) + '</span>';
+  }
+  // The words over a table: a Full hand's decision count, small, then the situation. The free hand's line is under the answers
+  // (paintTag): it sat between the table and the question.
   function tblSpotHtml(s) {
     var nmap = tblNames(s) || {};
-    // i18n: a Full hand's place, small under the table: "Decision 2 of 5"
+    // i18n: a Full hand's place, small over the table: "Decision 2 of 5"
     var meta = s.hands && s.hand ? '<div class="dmeta">' + esc(tr('Decision {i} of {n}', { i: s.di + 1, n: s.hand.decisions.length })) + '</div>' : '';
-    return tasteTag(s) + meta + '<div class="dnow">' + nowHtml(s, nmap) + '</div>';
+    return meta + '<div class="dnow">' + nowHtml(s, nmap) + '</div>';
+  }
+  // Under the table at your decision, one quiet row: Replay plays the hand again from the start (the table's own line and
+  // controls come up while it plays, and go at the decision), Hint says what to weigh. Nothing here for any other spot, or
+  // once it is answered.
+  var hintOpen = null;                                    // the spot whose hint is open (memory only)
+  function hintText(e) {
+    // i18n: a practice hint, facing a bet: {call} what the call costs and {pot} what is in the middle, in big blinds; {need} how often you must win
+    if (e.decision === 'fcr') return tr('You pay {call}bb to win {pot}bb. Call if you win more than {need}% of the time.', { call: locDec(e.toCall), pot: locDec(e.pot), need: priceOf(e) });
+    // i18n: a practice hint, when nobody has bet
+    return tr('Bet if worse hands will call, or if better hands will fold. If neither, check.');
+  }
+  function priceOf(e) { return Math.round(100 * e.toCall / (e.pot + e.toCall)); }
+  function paintAid() {
+    var box = $('drillAid');
+    if (!box) return;
+    var s = cur, on = !!(s && s.real && !s.loading && s.e && tblOn(s) && $('drillFb').hidden);
+    box.hidden = !on;
+    var open = on && hintOpen === s;
+    box.innerHTML = !on ? '' : '<div class="aidrow"><button type="button" class="linkish" data-aid="again">' +
+      // i18n: under a practice table: plays the hand again from the start
+      tr('Replay the hand') + '</button><button type="button" class="linkish" data-aid="hint" aria-expanded="' + open + '">' +
+      // i18n: under a practice table: opens one line on what to weigh
+      tr('Hint') + '</button></div>' + (open ? '<p class="aidhint" role="status">' + hintText(s.e) + '</p>' : '');
+    box.onclick = aidTap;
+  }
+  function aidTap(ev) {
+    var b = ev && ev.target && ev.target.closest ? ev.target.closest('[data-aid]') : null, c = STL.ctl || FT.ctl;
+    if (!b) return;
+    if (b.dataset.aid === 'hint') {
+      hintOpen = hintOpen === cur ? null : cur;
+      paintAid();
+      var h = $('drillAid').querySelector && $('drillAid').querySelector('[data-aid="hint"]');
+      if (h && h.focus) h.focus({ preventScroll: true });
+      return;
+    }
+    if (c && typeof c.replay === 'function') { c.replay(); ftWaitPaint(); }
+  }
+  // The free hand's line, under the answers.
+  function paintTag(s) {
+    var box = $('drillTag');
+    if (!box) return;
+    var h = tasteTag(s);
+    box.innerHTML = h; box.hidden = !h;
   }
   // The question over the answers, as a sentence: "Check or bet?", "Fold, call, or raise?" (no slashes: R2).
   function askOf(opts) {
@@ -2569,7 +2648,7 @@
   // Every render path passes through here, so it also says whether this spot's answers are
   // Pro: on the free tier they dim (and a tap opens the Pro screen) unless the spot is a free
   // one or the player's own hand. Painted on the Drill segment, which no render rewrites.
-  function resetFb() { $('drillBtns').hidden = false; $('drillFb').hidden = true; $('drillFb').innerHTML = ''; paintLock(); paintDrillTip(); }
+  function resetFb() { $('drillBtns').hidden = false; $('drillFb').hidden = true; $('drillFb').innerHTML = ''; paintLock(); paintDrillTip(); paintAid(); }
   /* ---- Practice's tip (1.2.1, the beginner pass §0 and §3) ----
      For someone with no graded practice answers of their own, a free first-in spot draws its count
      ("4 players act after you") in bold ink, marks the answer row (.tiplit, which draws nothing since the owner dropped
@@ -2720,7 +2799,7 @@
   }
   // A postflop spot's answer buttons, in the drill's colours. Home's daily hand draws the same ones.
   function optBtns(opts) {
-    return opts.map(function (o) { return '<button class="act ' + (ACT_CLS[o.act] || 'go') + '" data-a="' + o.act + '">' + o.label + '</button>'; }).join('');
+    return opts.map(function (o) { return '<button class="act ' + (ACT_CLS[o.act] || 'go') + '" data-a="' + o.act + '">' + o.label + (o.amt ? ' <span class="amt">' + o.amt + '</span>' : '') + '</button>'; }).join('');
   }
   // The board under the hole cards. A complete board has no arrows: the label tells the streets.
   // i18n: board labels, the streets in lowercase
@@ -2736,10 +2815,11 @@
     ftSync(s);                             // a Full hand plays on the table
     stSync(s);                             // a Postflop spot is held on it (R2)
     pfSync(s);                             // a preflop spot is drawn on it as it stands at your decision (the fourth pass)
+    paintTag(s);                           // the free hand's line, under the answers
     bare = false;                          // drawn now: dCard says again whether it had PT (cardsAgain)
     drillTipNow = drillTipWanted(s);       // before pfSpot draws the count
     // The words under a table are cut down (tblSpotHtml); #drillSpot says which kind it holds, for its look (index.html .tview).
-    $('drillSpot').className = s.real && !s.loading && tblOn(s) ? 'tview' : '';
+    $('drillSpot').className = s.real && !s.loading && tblOn(s) ? 'tview' : pfDrawn ? 'pview' : '';
     if (s.real) {
       resetFb();
       if (s.loading) {
@@ -2794,7 +2874,7 @@
   // With a table up (a Full hand's, or a Postflop spot's still one) the words under it are tblSpotHtml's (R2).
   function postSpotHtml(s) {
     if (s.real && !s.loading && tblOn(s)) return tblSpotHtml(s);
-    return tasteTag(s) + (!s.real ? cbetSpot(s) : s.hands
+    return (!s.real ? cbetSpot(s) : s.hands
       ? realSpotHtml(s, tr('Play-through · decision {i}/{n} · {street}', { i: s.di + 1, n: s.hand.decisions.length, street: streetLc(s.e.street) }))
       : realSpotHtml(s));
   }
@@ -2974,20 +3054,23 @@
       tr('Facing this open the solver {a} ~{tb}% of hands and calls ~{c}%.', sh) + '</span>';
     return g;
   }
+  // An average result in big blinds with its sign, in the language's decimals: "+0.42", "-0.78".
+  function evSigned(n) { return (n > 0 ? '+' : n < 0 ? '-' : '') + locDec(Math.abs(n).toFixed(2)); }
   function gradePF(s, a) {
     var sv = solveEvalOf(s);
     if (sv) return gradeSolve(s, a, sv);
     if (s.kind === 'calljam') {
       var cv = P.callEval(s.pos, s.depth, s.label);     // graded vs the NAMED seat's jam range
       var cAct = cv.in ? 'call' : 'fold';
-      var evTxt = cv.ev != null ? tr('Nash call EV {ev}bb', { ev: (cv.ev > 0 ? '+' : '') + cv.ev.toFixed(2) }) : tr('{hand} vs ~top {p}%', { hand: esc(s.label), p: (cv.t * 100).toFixed(0) });
-      var jv = { ev: evTxt, seat: posName(s.pos, s), depth: s.depth, p: Math.round((window.NASH && window.NASH.jamPct[s.depth] ? window.NASH.jamPct[s.depth][s.pos] : 0)) };
+      var jv = { ev: cv.ev != null ? evSigned(cv.ev) : '', p: Math.round((window.NASH && window.NASH.jamPct[s.depth] ? window.NASH.jamPct[s.depth][s.pos] : 0)), t: (cv.t * 100).toFixed(0) };
       return {
         right: cv.marginal || a === cAct, marginal: cv.marginal, idealAct: cAct, idealWord: cAct === 'call' ? trm('Call') : trm('Fold'), verb: 'Nash',
-        // "an early (UTG–LJ)", "a cutoff": the seat names' article, in English by the seat.
-        why: s.pos === 'EP'
-          ? tr('{ev} vs an {seat} {depth}bb jamming range <span class="dim">(approximate Nash, ante-adjusted; their range ~top {p}%)</span>', jv)
-          : tr('{ev} vs a {seat} {depth}bb jamming range <span class="dim">(approximate Nash, ante-adjusted; their range ~top {p}%)</span>', jv)
+        // i18n: facing an all-in before the flop: {ev} the average result of a call in big blinds, with its sign ("+0.42", "-0.78")
+        why: (cv.ev != null ? tr('On average, a call here is worth <b>{ev}bb</b>. A fold is worth 0.', jv)
+          // i18n: facing an all-in before the flop: {t} the share of hands that call
+          : tr('Here a call takes about the top {t}% of hands.', jv)) +
+          // i18n: "Nash": the push/fold equilibrium the numbers come from; {p} the share of hands the other player goes all-in with
+          ' <span class="dim">' + tr('(approximate Nash, with antes; they go all-in with about the top {p}% of hands)', jv) + '</span>'
       };
     }
     var ai = aggrInfo(s);
@@ -2997,7 +3080,8 @@
       var corrB = pB != null && pB <= tB ? 'raise' : 'check';
       return {
         right: closeB || a === corrB, marginal: closeB, idealAct: corrB, idealWord: corrB === 'raise' ? trm('Raise') : trm('Check'),
-        why: tr('{hand} at {p}% vs a ~{t}% BB iso-over-limpers range.', { hand: esc(s.label), p: ((pB || 1) * 100).toFixed(0), t: (tB * 100).toFixed(0) }) +
+        // i18n: the big blind's free option: {t} the share of hands to raise, {hand} hand notation (A5s), {p} where that hand ranks
+        why: tr('Raise about the top {t}% of hands here. {hand} ranks at {p}%.', { hand: esc(s.label), p: ((pB || 1) * 100).toFixed(0), t: (tB * 100).toFixed(0) }) +
           ' <span class="dim">' + tr('In the BB you have a <b>free check</b> — raise your value + a few bluffs to attack the capped limpers and deny the free flop, check the rest. The only mistake is raising too wide (you don’t need fold equity when checking is free) or never raising at all.') + '</span>'
       };
     }
@@ -3040,12 +3124,14 @@
       var ev = s.kind === 'open' ? P.openEval(s.pos, s.depth, s.label) : P.isoEval(s.pos, s.depth, s.label);
       var correct = ev.in ? 'open' : 'fold';
       if (ev.ev != null) {                                     // 10bb first-in: Nash-solved jam
-        var nv = { ev: (ev.ev > 0 ? '+' : '') + ev.ev.toFixed(2), seat: posName(s.pos, s), depth: s.depth, p: (ev.t * 100).toFixed(0) };
+        var nv = { ev: evSigned(ev.ev), p: (ev.t * 100).toFixed(0) };
         return {
           right: ev.marginal || a === correct, marginal: ev.marginal, idealAct: correct, idealWord: correct === 'open' ? ai.w : trm('Fold'), verb: 'Nash',
-          why: s.pos === 'EP'
-            ? tr('Nash jam EV {ev}bb from an early seat (UTG–LJ) at {depth}bb <span class="dim">(approximate Nash, ante-adjusted; jam range ~top {p}%)</span>', nv)
-            : tr('Nash jam EV {ev}bb from the {seat} at {depth}bb <span class="dim">(approximate Nash, ante-adjusted; jam range ~top {p}%)</span>', nv)
+          // Rewritten 2026-12-26 in sentences: it said "Nash jam EV -0.78bb from an early seat (UTG–LJ) at 10bb".
+          // i18n: first in with a short stack: {ev} the average result of going all-in in big blinds, with its sign ("+0.42", "-0.78")
+          why: tr('On average, going all-in here is worth <b>{ev}bb</b>. A fold is worth 0.', nv) + ' <span class="dim">' +
+            // i18n: "Nash": the push/fold equilibrium the numbers come from; {p} the share of hands that go all-in from this seat
+            tr('(approximate Nash, with antes; this seat goes all-in with about the top {p}% of hands)', nv) + '</span>'
         };
       }
       // Free view: "AJo at 23% vs a ~27% button opening range" says it in numbers only a
@@ -3069,12 +3155,16 @@
       var isoNote = s.kind === 'iso'
         ? ' <span class="dim">' + tr('This wide iso assumes a <b>capped</b> limper (no premiums — the usual weak limp). It’s the right default vs the field. <b>Adjust vs good limpers</b> who limp a <b>polarized</b> range: they limp-reraise (limp-3-bet) their monsters to trap your wide iso, and flat their speculative hands to outplay you postflop. The counter: iso a touch tighter / more for value vs a known limp-reraiser, and <b>respect the limp-reraise</b> — it’s badly underbluffed even by decent players. Mix in over-limping yourself to stop being so readable.') + '</span>'
         : '';
-      var ov = { hand: esc(s.label), p: (ev.p * 100).toFixed(0), t: (ev.t * 100).toFixed(0), seat: posName(s.pos, s) };
+      var ov = { hand: esc(s.label), p: (ev.p * 100).toFixed(0), t: (ev.t * 100).toFixed(0) };
       return {
         right: ev.marginal || a === correct, marginal: ev.marginal, idealAct: correct, idealWord: correct === 'open' ? ai.w : trm('Fold'),
         why: (s.kind === 'iso'
-          ? (ev.marginal ? tr('{hand} at {p}% vs a ~{t}% iso-raising vs limpers range — right on the line.', ov) : tr('{hand} at {p}% vs a ~{t}% iso-raising vs limpers range.', ov))
-          : (ev.marginal ? tr('{hand} at {p}% vs a ~{t}% {seat} opening range — right on the line.', ov) : tr('{hand} at {p}% vs a ~{t}% {seat} opening range.', ov))) + isoNote
+          // i18n: over limpers: {t} the share of hands to raise, {hand} hand notation (A5s), {p} where that hand ranks
+          ? tr('Over limpers, raise about the top {t}% of hands. {hand} ranks at {p}%.', ov)
+          // i18n: first in: {t} the share of hands the chart raises from this seat, {hand} hand notation (A5s), {p} where that hand ranks
+          : tr('From this seat the chart raises about the top {t}% of hands. {hand} ranks at {p}%.', ov)) +
+          // i18n: follows a sentence on where a hand ranks: it is on the edge of the hands to play
+          (ev.marginal ? sentSp() + tr('That’s right on the line.') : '') + isoNote
       };
     }
     var v = s.kind === 'vs' ? (s.blind ? P.blindVsEval(s.blind, s.depth, s.opener, s.label) : P.vsEval(s.depth, s.opener, s.label))
@@ -3186,11 +3276,12 @@
       right: right, marginal: right && a !== v.action, idealAct: v.action, idealWord: word[v.action],
       // "Overcall" means calling after someone else already called the raise — only a squeeze
       // has that caller in front of you; everywhere else it is just a call (Appendix A fix 3).
-      // i18n: {verb}: the aggressive line in lowercase ("3-bet", "jam", "squeeze"…), at the start of the explanation
+      // (2026-12-26: a sentence; it said "3-bet ~top 10%, call to ~18%, else fold. ATo is at 17.9%.")
+      // i18n: {verb}: the aggressive line in lowercase ("3-bet", "jam", "squeeze"…), at the start of the explanation; {tb} and {call} shares of all hands, the strongest first
       why: seatTag + (v.call > v.tb
-        ? (s.kind === 'squeeze' && !s.limped ? tr('{verb} ~top {tb}%, call/overcall to ~{call}%, else fold.', bv) : tr('{verb} ~top {tb}%, call to ~{call}%, else fold.', bv))
-        : tr('{verb} ~top {tb}%, else fold.', bv)) +
-        ' ' + tr('{hand} is at {p}%{edge}.', { hand: esc(s.label), p: pc(v.p), edge: edge }) + blindNote + liveFold
+        ? (s.kind === 'squeeze' && !s.limped ? tr('{verb} about the top {tb}% of hands, call or overcall down to the top {call}%, fold the rest.', bv) : tr('{verb} about the top {tb}% of hands, call down to the top {call}%, fold the rest.', bv))
+        : tr('{verb} about the top {tb}% of hands, fold the rest.', bv)) +
+        ' ' + tr('{hand} ranks at {p}%{edge}.', { hand: esc(s.label), p: pc(v.p), edge: edge }) + blindNote + liveFold
     };
   }
   function gradeOdds(s, a) {
@@ -3438,22 +3529,22 @@
   // A lowercase action in a lesson, a chart legend or a chart readout: French says its button's verb
   // there (actWord, app-core.js); standalone, and in every other language, the lowercase key.
   function actW(lc) { return typeof window !== 'undefined' && typeof window.actWord === 'function' ? window.actWord(lc) : tr(lc); }
+  // i18n: poker action, the verb, as an answer button
+  var ACT_CAP = { check: trm('Check'), bet: trm('Bet'), fold: trm('Fold'), call: trm('Call'), raise: trm('Raise') };
   // The grade of a real-spot answer, with no side effects: realScore adds it to the drill's stats,
   // and Home's daily hand reads it as is. One copy of the words.
   function realVerdict(e, a) {
     var allin = realAllIn(e), ideal = realIdeal(e), match = a === ideal;
     var close = !match && realAlts(e.engine).filter(function (x) { return !allin || x !== 'raise'; }).indexOf(a) >= 0;
-    // The button verbs, as the lesson lines say them (actW): French read "Avis du moteur : call (votre
-    // choix : fold)" here, English left on a free surface. Every other language, English included, is unchanged.
-    var hv = { ideal: esc(actW(ideal)), you: esc(actW(a)) };
+    // {ans}: the better answer's button label
+    var hv = { ans: esc(tr(ACT_CAP[ideal] || ideal)) };
     return { match: match, close: close, r: match ? 'right' : close ? 'mix' : 'wrong',
       cls: match ? 'good' : close ? 'mix' : 'bad',
-      // i18n: {ideal} and {you} are poker actions in lowercase (check, bet, fold, call, raise)
-      // Rewritten 2026-12-17 (R2, the voice rules: no dash flourishes): "✓ You matched the engine — call", "≈ Close — the engine
-      // leans call, your raise is fine".
-      head: match ? tr('✓ Same as the engine: <b>{ideal}</b>', hv)
-        : close ? tr('≈ Close. The engine leans <b>{ideal}</b>; your {you} is fine too.', hv)
-        : tr('✗ Engine’s take: <b>{ideal}</b> <span class="dim">(you chose {you})</span>', hv),
+      // Rewritten 2026-12-26 (the owner: "these drills are still weird to follow"): the words Preflop's verdict has always used
+      // on free, "✓ Call", "✗ Better: Fold", "≈ Close. Better: Call. Yours is fine too.", one voice in every drill. (It said
+      // "Same as the engine: call", "Engine’s take: fold (you chose call)", "The engine leans call; your raise is fine too.")
+      head: match ? '✓ ' + hv.ans : close ? tr('≈ Close. Better: {ans}', hv) : tr('✗ Better: {ans}', hv),
+      sub: close ? tr('Yours is fine too.') : '',
       // Said once, beside the engine's own words, when they name a raise the spot doesn't allow.
       allinNote: allin && e.engine.ideal === 'raise' ? '<div class="dim" style="margin-bottom:3px">' + tr('No raise is possible here: an all-in is in front of you, or a call is all you have left. The engine’s raise counts as a call.') + '</div>' : '' };
   }
@@ -3466,6 +3557,123 @@
     else stats.streak = 0;
     saveStats();
     return v;
+  }
+  /* ---- THE ANSWER, SIMPLY (2026-12-26; the owner: "these drills are still weird to follow", and expected value and bet sizing
+     "are the biggest things people struggle with") ----
+     After the verdict: the one number the decision turns on, drawn as a bar against what it needs, what a call is worth on
+     average where a bet is faced, and one plain sentence saying why. The engine's own sentence, the other player's likely
+     hands and how the real hand went are one tap away ("More on this hand"). Every number is the stored engine's; the plain
+     sentences say what its reason says, no more (WHY_SAY, one for each reason tools/phh_build_pool.js writes). */
+  // i18n: the plain reasons under a practice answer, a sentence or two each; "they" is the other player
+  var WHY_SAY = [
+    [/^clear continue\. Raising as a semi-bluff/, trm('You win often enough to pay for the call. Raising works too: they may fold, and your draw can still come in.')],
+    [/^clear continue\. A raise for protection/, trm('You win often enough to pay for the call. Raising works too, with so many draws out there.')],
+    [/^clear continue/, ''],                       // the math over it says it
+    [/^your hand beats enough of their value-and-bluffs/, trm('You beat enough of the hands they bet here. A raise would only fold out the worse ones.')],
+    [/^way ahead of their BETTING range/, trm('You’re well ahead, but with one pair. A raise folds out the worse hands that are paying you.')],
+    [/^right at the price\. The read decides/, trm('It’s right on the line. Call a player who bluffs a lot, and fold to one who rarely does.')],
+    [/^right at the price/, trm('It’s right on the line, so calling and folding come out about even.')],
+    [/^you’re way ahead: raise for value/, trm('You’re far ahead. Raise, so worse hands pay more.')],
+    [/^you have the near-nuts/, trm('Almost nothing beats you. Raise, so worse hands pay more.')],
+    [/^you have the nuts/, trm('Nothing beats you. Raise big.')],
+    [/^a flush, but NOT the nuts/, trm('You have a flush, but not the best one. If you raise, mostly a higher flush calls.')],
+    [/^you’re not getting the price/, ''],
+    [/^you don’t beat enough of their betting range/, trm('Too few of the hands they bet here are worse than yours.')],
+    [/^not enough equity or fold equity/, trm('Few worse hands would call, and few better hands would fold. Check.')],
+    [/^medium strength: check/, trm('Your hand is in the middle. Worse hands mostly fold to a bet and better ones call, so check.')],
+    [/^check back \/ take it to showdown/, trm('You’re often ahead, but mostly better hands would call a bet. Check and see the showdown.')],
+    [/^no showdown value, and only/, trm('Only a bluff could win, and they don’t fold often enough here. Check.')],
+    [/^no showdown value, and about/, trm('Only a bluff could win, and it would barely break even here. Check.')],
+    [/^bluff-catcher/, trm('You mostly beat bluffs. Check, and call a bet if the price is good.')],
+    [/^thin value: a small bet/, trm('It’s close. A few worse hands would call a small bet, and checking gives up little.')],
+    [/^value: worse made hands/, trm('Worse hands will call, so bet.')],
+    [/^bet for value; worse pairs/, trm('Worse pairs and draws will call, so bet.')],
+    [/^semi-bluff/, trm('A bet can win two ways: they fold now, or your draw comes in.')],
+    [/^smashed it: the question/, trm('You have a huge hand. Start small, so worse hands stay in.')],
+    [/^smashed it: bet big/, trm('You have a huge hand on a board full of draws. Bet big, so the draws pay.')],
+    [/^thin value \/ protection/, trm('You’re often ahead, but the next card can hurt you. Bet, so they pay to see it.')],
+    [/^medium strength: a small bet/, trm('A small bet often wins the pot now, and risks little when it doesn’t.')],
+    [/^bet big for value and protection/, trm('You’re ahead on a board full of draws. Bet big, so the draws pay.')],
+    [/^bluff:/, trm('You can’t win a showdown, but they fold often enough here. Bet, unless they never fold.')]
+  ];
+  function plainWhy(e) {
+    var w = String((e.engine || {}).why || ''), i = w.indexOf(' — '), r = i > 0 ? w.slice(i + 3) : w;
+    for (var k = 0; k < WHY_SAY.length; k++) if (WHY_SAY[k][0].test(r)) return WHY_SAY[k][1] ? tr(WHY_SAY[k][1]) : '';
+    return '';
+  }
+  // The number the decision turns on: {have, need, say}. Facing a bet: how often you win against the price of the call. A
+  // bluff the engine weighed by folds: how often they fold against what it needs. Any other check or bet: how often you win
+  // when a bet is called, against the half a value bet wants (drawn only where that line is what decides it).
+  function mathOf(e) {
+    var en = e.engine || {}, m;
+    if (e.decision === 'fcr') {
+      if (typeof en.eq !== 'number') return null;
+      var pm = /price (\d+)%/.exec(en.why || ''), need = pm ? +pm[1] : priceOf(e);
+      return { have: en.eq, need: need,
+        // i18n: under a practice answer, facing a bet: {need} how often you must win for the call to pay, {have} how often you do
+        say: tr('You need to win <b>{need}%</b>. You win about <b>{have}%</b>.', { need: need, have: en.eq }), ev: evOf(e) };
+    }
+    m = /(?:~|about )(\d+)% of their range folds\D*(\d+)%/.exec(en.why || '');
+    // i18n: under a practice answer, about a bluff: {need} how often they must fold for it to pay, {have} how often they do
+    if (m) return { have: +m[1], need: +m[2], say: tr('A bluff needs them to fold <b>{need}%</b>. They fold about <b>{have}%</b>.', { need: +m[2], have: +m[1] }) };
+    if (typeof en.eqCall !== 'number') return null;
+    var bet = realIdeal(e) === 'bet', half = bet === (en.eqCall >= 50) && !/semi-bluff/.test(en.why || '');
+    return { have: en.eqCall, need: half ? 50 : null,
+      // i18n: under a practice answer, about a bet nobody has made yet: {have} how often you win when they call it
+      say: tr('If you bet and they call, you win about <b>{have}%</b>.', { have: en.eqCall }) +
+        // i18n: follows "If you bet and they call, you win about 17%."
+        (half ? sentSp() + tr('A value bet wants more than half.') : '') };
+  }
+  // What a call is worth on average, in big blinds, by the stored figures: your share of the pot with your call in it, less
+  // the call. Before the river more betting can follow, and it says so. It is about the spot, never an amount won (rule 4).
+  function evOf(e) {
+    var n = Math.round((e.engine.eq / 100 * (e.pot + e.toCall) - e.toCall) * 10) / 10, more = e.street !== 'river', v = { n: locDec(Math.abs(n)) };
+    // i18n: under a practice answer: the average result of calling in this spot, over many tries, in big blinds
+    if (Math.abs(n) < 0.1) return tr('On average, a call comes out about even.');
+    return n > 0
+      ? (more ? tr('A call is worth about <b>+{n}bb</b> before more betting.', v) : tr('On average, a call is worth about <b>+{n}bb</b>.', v))
+      // i18n: under a practice answer: the average result of calling in this spot, below zero; a fold is worth 0
+      : tr('A call is worth about <b>-{n}bb</b>. A fold is worth 0.', v);
+  }
+  function mathHtml(e) {
+    var m = mathOf(e);
+    if (!m) return '';
+    var ok = m.need == null || m.have >= m.need, w = Math.max(0, Math.min(100, m.have));
+    return '<div class="fbmath"><div class="nbar' + (ok ? ' ok' : '') + '" aria-hidden="true"><i style="width:' + w + '%"></i>' +
+      (m.need == null ? '' : '<b style="left:' + Math.max(1, Math.min(99, m.need)) + '%"></b>') + '</div><p>' + m.say + '</p>' + (m.ev ? '<p class="fbev">' + m.ev + '</p>' : '') + '</div>';
+  }
+  // The lesson an answer that was not the better one points at: what a call is worth, value bets and bluffs, the price of a
+  // bluff, or a size for the board. Only where the course is there and past the rules (a learner's lessons open in order).
+  function learnFor(e) {
+    var L = window.LearnUI, C = window.LESSONS, w = String((e.engine || {}).why || ''), id, le = null;
+    if (!L || typeof L.open !== 'function' || !C || !Array.isArray(C.units)) return '';
+    try { if (typeof L.isLearner === 'function' && L.isLearner()) return ''; } catch (err) { return ''; }
+    id = e.decision === 'fcr' ? 'u14-l1' : /of their range folds|semi-bluff/.test(w) ? 'u12-l2' : /bet big/.test(w) ? 'u15-l2' : 'u12-l1';
+    C.units.forEach(function (u) { (u.lessons || []).forEach(function (x) { if (x.id === id) le = x; }); });
+    // i18n: under a practice answer, a way to the lesson on it: {title} the lesson's name
+    return le ? '<button type="button" class="linkish fblearn" data-lesson="' + esc(id) + '">' + tr('Lesson: {title}', { title: esc(tr(le.title)) }) + '</button>' : '';
+  }
+  // The answer's card, for a Postflop spot and a Full hand: the verdict, the math, why, then the way on. more: what the fold holds.
+  function realFb(e, sc, note, more, next) {
+    var learn = sc.match ? '' : learnFor(e), say = sc.allinNote + plainWhy(e);
+    return '<div class="fbhead ' + sc.cls + '">' + sc.head + (sc.sub ? '<span class="fbsub">' + sc.sub + '</span>' : '') + '</div>' +
+      mathHtml(e) + (say ? '<div class="fbwhy fbsay">' + say + '</div>' : '') + (note ? '<p class="fbnote">' + note + '</p>' : '') + learn +
+      '<button class="btn next" id="drillNext">' + next + '</button>' +
+      '<div class="fbways"><button type="button" class="linkish" data-more="1" aria-expanded="false">' +
+      // i18n: under a practice answer: opens the full reasoning and how the real hand went
+      tr('More on this hand') + '</button></div><div class="fbmore" hidden>' + more + '</div>';
+  }
+  function fbTap(ev) {
+    var t = ev && ev.target, hit = function (q) { return t && t.closest ? t.closest(q) : null; }, b;
+    if ((b = hit('[data-guide]')) && typeof window.openGuide === 'function') return window.openGuide(b.dataset.guide, tr('Starting hands: which to play'));
+    // Only the used-up re-raise spots offer Pro here: it opens on unlimited re-raise spots.
+    if (hit('[data-pro]')) return goPro('more3');
+    if ((b = hit('[data-lesson]')) && window.LearnUI) return window.LearnUI.open(b.dataset.lesson);
+    if ((b = hit('[data-more]'))) {
+      var box = $('drillFb').querySelector('.fbmore'), open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', String(open));
+      if (box) box.hidden = !open;
+    }
   }
   // Real spot: compare your action to the engine's baked take, then REVEAL what
   // actually happened (the result is context, not the answer key).
@@ -3492,18 +3700,17 @@
     // that became a check-raise all-in). Falls back to a one-liner for older pools without the tail.
     // The tail is the pool's line (English data), its cards drawn as cards.
     var story = (e.actual.tail ? tailHtml(e.actual.tail, tnm) + ' → ' : '') + res + note;
-    var cls = sc.cls, head = sc.head;
     stAnswered(s);
     $('drillBtns').hidden = true;
     var fb = $('drillFb'); fb.hidden = false;
     // HOME3: before the seats lesson the range line goes, as with the free hand and Full hands' names (its seats are shorthand).
-    fb.innerHTML = seatWords('<div class="fbhead ' + cls + '">' + head + '</div>' +
-      '<div class="fbwhy">' + sc.allinNote + engWhy(e) + (taste || wordsOn(s) ? '' :
-      '<div class="dim" style="margin-top:3px">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</div>') +
-      '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--line)">' + tr('<b>What actually happened:</b> {story}.', { story: story }) +
+    fb.innerHTML = seatWords(realFb(e, sc, '', '<div class="fbwhy">' + engWhy(e) + '</div>' + (taste || wordsOn(s) ? '' :
+      '<p class="dim">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</p>') +
+      '<p>' + tr('<b>What actually happened:</b> {story}.', { story: story }) +
       // i18n: after what happened in the real hand, under a practice answer: the result is not what the answer is graded on
-      sentSp() + '<span class="dim">' + tr('How it ended is not the answer.') + '</span></div></div>' +
-      '<button class="btn next" id="drillNext">' + tr('Next hand') + '</button>', s);
+      sentSp() + '<span class="dim">' + tr('How it ended is not the answer.') + '</span></p>', tr('Next hand')), s);
+    fb.onclick = fbTap;
+    paintAid();
     $('drillNext').onclick = onNext;
     renderStats();
     answeredAt = Date.now();
@@ -3518,25 +3725,18 @@
     var ideal = realIdeal(e), last = di >= hand.decisions.length - 1, sc = realScore(e, a, 'hands'), taste = tasteNow(s);
     if (window.recordDrill) { try { window.recordDrill({ t: Date.now(), m: 'hands', k: 'hand:' + e.decision, r: sc.r, ans: a, ideal: ideal, hand: e.label, board: e.board.join(''), eq: e.engine.eq, real: 1, hid: hand.id, di: di, taste: taste ? 1 : undefined }); } catch (err) { } }
     if (taste) renderModeSel();
-    var cls = sc.cls, head = sc.head;
     // The hand on the table (K8, contract for 2026-12 round 2): a picture of a recorded hand, with its seat
     // called You. nm: the table's names, for a player before the seats lesson (ftNames), else null.
     var onTable = ftOn(s), nm = ftNames(s);
     // The play-out's line names the players as the table does at every level (R2): the seat codes and You past the seats lesson.
     var tnm = nm || (onTable ? tblNames(s) : null);
-    // One sentence per action: the past tense differs from the action's name in most languages.
-    var actual = nm ? seatActual(d.actual, a, e)
-      : taste ? tasteActual(d.actual)
-      : d.actual === 'check' ? tr('<b>Actual line:</b> hero <b>checked</b>.') : d.actual === 'bet' ? tr('<b>Actual line:</b> hero <b>bet</b>.')
-      : d.actual === 'fold' ? tr('<b>Actual line:</b> hero <b>folded</b>.') : d.actual === 'call' ? tr('<b>Actual line:</b> hero <b>called</b>.')
-        : d.actual === 'raise' ? tr('<b>Actual line:</b> hero <b>raised</b>.') : tr('<b>Actual line:</b> hero <b>{act}</b>.', { act: d.actual });
+    // The hand goes on as it was really played: said only when that is not what was answered (2026-12-26, at every level).
+    var actual = seatActual(d.actual, a, e);
     $('drillBtns').hidden = true;
     var fb = $('drillFb'); fb.hidden = false;
     // With the names the range line is left out (seat codes and shorthand), as the free hand leaves it out.
-    var part = '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--line)">';
-    var body = '<div class="fbhead ' + cls + '">' + head + '</div>' +
-      '<div class="fbwhy">' + sc.allinNote + engWhy(e, nm) + (taste || nm || wordsOn(s) ? '' :
-      '<div class="dim" style="margin-top:3px">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</div>');
+    var more = '<div class="fbwhy">' + engWhy(e, nm) + '</div>' + (taste || nm || wordsOn(s) ? '' :
+      '<p class="dim">' + tr('villain range: {range}', { range: esc(rangeTxt(e.engine.range, e)) }) + '</p>');
     if (last) {
       var net = hand.net, villC = hand.villCards.match(/../g).map(cardHtml).join('');
       var hv = { n: locDec(net > 0 ? net : Math.abs(net)), cards: villC };
@@ -3546,27 +3746,22 @@
       var res = onTable ? tableResult(hand, nm, taste, villC)
         : taste ? tasteResult(net, hv)
         : net > 0 ? tr('hero won <b>+{n}bb</b> · villain had {cards}', hv) : net < 0 ? tr('hero lost <b>{n}bb</b> · villain had {cards}', hv) : tr('hero <b>chopped</b> · villain had {cards}', hv);
-      body += (actual ? part + actual + '</div>' : '') + part +
-        tr('<b>How it played out:</b> {story}.', { story: (hand.tail ? tailHtml(hand.tail, tnm) + ' → ' : '') + res }) +
+      more += '<p>' + tr('<b>How it played out:</b> {story}.', { story: (hand.tail ? tailHtml(hand.tail, tnm) + ' → ' : '') + res }) +
         // i18n: at the end of a Full hand: the answers were graded on the decisions, not on how the real hand ended
-        sentSp() + '<span class="dim">' + tr('This was a real hand. The engine grades the decisions, not how it ended.') + '</span></div></div>' +
-        '<button class="btn next" id="drillNext">' + tr('Next hand') + '</button>';
-      fb.innerHTML = seatWords(body, s);
+        sentSp() + '<span class="dim">' + tr('This was a real hand. The engine grades the decisions, not how it ended.') + '</span></p>';
+      fb.innerHTML = seatWords(realFb(e, sc, actual, more, tr('Next hand')), s);
       $('drillNext').onclick = onNext;
     } else {
       var nd = hand.decisions[di + 1];
       var nextLabel = nd.street === d.street ? tr('Continue →')
         : nd.street === 'flop' ? tr('See the flop →') : nd.street === 'turn' ? tr('See the turn →') : nd.street === 'river' ? tr('See the river →')
           : tr('See the {street} →', { street: streetLc(nd.street) });
-      // With the names, seatActual's one line says the table follows the real hand, and only when it differed.
-      // i18n: under a Full hand's answer: the next decision follows what the real player did, whatever was answered
-      var more = actual + (nm ? '' : ' <span class="dim">' + tr('The hand goes on as it was really played.') + '</span>');
-      body += (more ? part + more + '</div>' : '') + '</div>' +
-        '<button class="btn next" id="drillNext">' + nextLabel + '</button>';
-      fb.innerHTML = seatWords(body, s);
+      fb.innerHTML = seatWords(realFb(e, sc, actual, more, nextLabel), s);
       // Today's free hand is the whole hand: its next decision answers too.
       $('drillNext').onclick = function (ev) { if (!settled(ev)) return; cur = handAt(hand, di + 1); if (taste) cur.taste = true; renderScenario(); keepSpotInView(); };
     }
+    fb.onclick = fbTap;
+    paintAid();
     ftAnswered(s, last);       // the table: at the decision now; after the last one, the hand plays out
     renderStats();
     answeredAt = Date.now();
@@ -3629,12 +3824,11 @@
       // close spot AND you picked the ideal action — acknowledge it, don't imply you deviated
       cls = 'good'; head = '✓ ' + iw + ' <span class="dim">' + tr('(close — the other line’s fine too)') + '</span>';
     }
-    // The grades name one of two sources: "Nash" for the solved all-ins, "ideal" for the rest.
-    // i18n: "Nash": the push/fold equilibrium the answer comes from; "ideal": the drill's default answer
-    else if (g.marginal) { cls = 'mix'; head = verb === 'Nash' ? tr('≈ Close — Nash is <b>{ans}</b>, your answer’s fine', hv) : tr('≈ Close — ideal is <b>{ans}</b>, your answer’s fine', hv); }
+    // Rewritten 2026-12-26 (the owner: "these drills are still weird to follow"): Pro's verdict in the free one's words. It said
+    // "Engine’s take: Fold", "Nash: Fold", "ideal is Call, your answer’s fine"; the reason under it still names its source.
+    else if (g.marginal) { cls = 'mix'; head = tr('≈ Close. Better: {ans}', hv); sub = tr('Yours is fine too.'); }
     else if (g.right) { cls = 'good'; head = '✓ ' + iw; }
-    // "Ideal" oversold heuristic spots; the How-to promises "the engine's take", never "the truth".
-    else { cls = 'bad'; head = verb === 'Nash' ? tr('✗ Nash: {ans}', hv) : tr('✗ Engine’s take: {ans}', hv); }
+    else { cls = 'bad'; head = tr('✗ Better: {ans}', hv); }
     return { cls: cls, head: head, sub: sub };
   }
   function answer(a) {
@@ -3684,7 +3878,7 @@
         c1: s.c1, c2: s.c2, label: s.label, chained: true, free: freeNow || undefined };
     }
 
-    var vd = verdict(g, a), cls = vd.cls, head = vd.head + (g.plainHead ? '<span class="fbsub">' + vd.sub + '</span>' : '');
+    var vd = verdict(g, a), cls = vd.cls, head = vd.head + (vd.sub ? '<span class="fbsub">' + vd.sub + '</span>' : '');
 
     // The chain announces itself on the Next button. Free spots name the seat in words, and the
     // button reads as one (P49: "The big blind (BB) 3-bets (re-raises) you →" read as news, not a
@@ -3708,14 +3902,7 @@
         ? '<p class="mini fbguide">' + tr('Why:') + ' <button class="linkish" data-guide="learn-hands.html">' + tr('Starting hands →') + '</button></p>' : '') +
       '<button class="btn next" id="drillNext">' + nextTxt + '</button>', s);
     $('drillNext').onclick = onNext;
-    fb.onclick = function (ev) {
-      if (!ev.target.closest) return;
-      var gd = ev.target.closest('[data-guide]');
-      // i18n: the title of the free guide on starting hands (the page's own title), on its window
-      if (gd) return window.openGuide(gd.dataset.guide, tr('Starting hands: which to play'));
-      // Only the used-up re-raise spots offer Pro here: it opens on unlimited re-raise spots.
-      if (ev.target.closest('[data-pro]')) goPro('more3');
-    };
+    fb.onclick = fbTap;
     renderStats();
     answeredAt = Date.now();
     keepNextInView();
@@ -5072,8 +5259,8 @@
       var b = e.target.closest('[data-a]');
       if (b) answer(b.dataset.a);
     };
-    // A preview after today's free hand says so over the spot, with its way to Pro (tasteTag).
-    $('drillSpot').onclick = function (e) { if (e.target && e.target.closest && e.target.closest('[data-pro]')) goPro(practicePro()); };
+    // A preview after today's free hand says so under the answers, with its way to Pro (tasteTag).
+    if ($('drillTag')) $('drillTag').onclick = function (e) { if (e.target && e.target.closest && e.target.closest('[data-pro]')) goPro(practicePro()); };
     renderModeSel();
     renderStats();
     newScenario();
@@ -5270,9 +5457,9 @@
       // from the Pro screen to a line saying See Pro (C10). Unanswered, the same deal is drawn again in
       // Pro's words; answered, its header is, and the verdict and its Next stay as they are.
       var sp = $('drillSpot');
-      if (cardPro() && cur && !cur.mine && !cur.loading && cur.mode !== 'pf' && /class="tastetag/.test(sp.innerHTML)) {
+      if (cardPro() && cur && !cur.mine && !cur.loading && cur.mode !== 'pf' && $('drillTag') && !$('drillTag').hidden) {
         if ($('drillFb').hidden) renderScenario();
-        else sp.innerHTML = postSpotHtml(cur);
+        else { sp.innerHTML = postSpotHtml(cur); paintTag(cur); }
       }
     },
     // Rewritten 2026-12-15 (the home round's merge, after review): drillMyHands went. The flagged-hands card it dealt for became

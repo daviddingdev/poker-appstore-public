@@ -242,6 +242,9 @@
   #freeBox .profree{margin:2px 0 0; line-height:1.5; text-wrap:pretty}
   #aboutHow > .prognote:first-child{margin-top:2px}
   .grid8{display:grid; grid-template-columns:repeat(4,1fr); gap:6px}
+  /* Guided: the seats are picked once, on the table while it shows, on the buttons when it is hidden (2026-12-26: both at once
+     asked the same question twice, and pushed the cards off the first screen) */
+  #tab-log.guided #posGrid.figon{display:none}
   .pos{padding:12px 0; border-radius:12px; border:1.5px solid var(--line); background:var(--card);
     color:var(--dim); font-weight:700; font-size:14px; box-shadow:0 2px 0 var(--lip)}
   .pos.on{border-color:var(--ink); color:#fff; background:var(--ink)}
@@ -301,6 +304,18 @@
      line (pretty, not balance, which split "an action / line"; the CALM4 review). */
   #studyLeaks .ptw{text-wrap:pretty}
   @media (max-width:359px){ #practiceTiles{grid-auto-rows:minmax(114px, auto)} }
+  /* A taller phone (2026-12-26): the tiles take the screen's room, their drawings larger with them, where the lower half was
+     empty; with the featured card over them they keep to a little over their least, and an SE's to their least. */
+  @media (min-height:640px){
+    #practiceFeat[hidden] ~ #practiceTiles{grid-template-rows:minmax(18vh, auto); grid-auto-rows:minmax(23.5vh, auto)}
+    #practiceFeat[hidden] ~ #practiceTiles .ptile.go:not(.wide) .ptd{height:12vh}
+    #practiceFeat[hidden] ~ #practiceTiles .ptile.go.wide{grid-template-columns:42% minmax(0, 1fr)}
+    #practiceFeat[hidden] ~ #practiceTiles .ptile.go.wide > :is(.ptd, .pp){width:100%; height:13vh}
+  }
+  @media (min-height:740px){
+    #practiceFeat:not([hidden]) ~ #practiceTiles{grid-template-rows:minmax(110px, auto); grid-auto-rows:minmax(17vh, auto)}
+    #practiceFeat:not([hidden]) ~ #practiceTiles .ptile.go:not(.wide) .ptd{height:8vh}
+  }
   /* The featured card's picture (review's, pics.js) in its 44pt tile; the review summary under the card, 13/600. */
   #practiceFeat .pt-tile > svg:not(.pt-ic){width:32px; height:32px}
   .pt-revsum{margin:8px 4px 0; font-size:13px; font-weight:600; line-height:1.4; color:var(--dim)}
@@ -1073,9 +1088,10 @@
   .sharealt{margin:14px 0 10px; text-align:center; font-size:15px}
   /* An empty screen's way on ("Add a result", "See what Pro adds"): the quiet button at its small size (ui.css
      .pt-btn.quiet.small: 44pt, 15.5/800, radius 14, the hairline edge and the 4pt lip; ROUND-2026-12-10 WP8). */
-  .emptycta button{background:var(--card); color:var(--text); border:1.5px solid var(--line); box-shadow:0 4px 0 var(--lip);
+  .emptycta button:not(.btn):not(.linkish){background:var(--card); color:var(--text); border:1.5px solid var(--line); box-shadow:0 4px 0 var(--lip);
     border-radius:var(--r-small); padding:9px 16px; font-size:15.5px; font-weight:800; line-height:1.2; min-height:44px}
-  .emptycta button:active{transform:translateY(4px); box-shadow:0 0 0 var(--lip)}
+  .emptycta .btn{flex:1 1 100%; margin:0} .emptycta .linkish{flex:1 1 100%; min-height:44px; margin:0; text-align:center}
+  .emptycta button:not(.btn):not(.linkish):active{transform:translateY(4px); box-shadow:0 0 0 var(--lip)}
   /* Progress's results card panel (1.2.1): Show amounts as a 44pt row, then the three shares, one under
      another (a month's name in German, a session's in French: three across would not fit at 320). */
   #progShare .shamt{display:flex; align-items:center; gap:10px; min-height:44px; margin-top:6px; font-size:15px; color:var(--text)}
@@ -1295,30 +1311,18 @@
   /* What the free tier gets, one line under the stats (it sat over the hand as a panel). */
   #drillStats .freeline{margin:8px 0 0; font-size:15px; color:var(--dim); line-height:1.45}
   /* The free taste: today's one hand from Pro's after-the-flop practice, or the preview once it is used. */
-  #drillSpot .tastetag{display:inline-block; margin:0 0 8px; padding:5px 10px; border-radius:10px; font-size:15px; font-weight:650;
+  #drillTag .tastetag{display:inline-block; margin:0 0 8px; padding:5px 10px; border-radius:10px; font-size:15px; font-weight:650;
     line-height:1.35; color:var(--accent); background:rgba(var(--accent-rgb),.14)}
-  #drillSpot .tastetag.used{display:block; font-weight:500; color:var(--dim); background:var(--card2)}
+  #drillTag .tastetag.used{display:block; font-weight:500; color:var(--dim); background:var(--card2)}
   /* The mode chips at 15px, with "1 free today" under Flop while today's free hand is unused: tighter
      sides so the five still fit (under 390pt it reads "1 free"; under 360pt "Full hands" reads "Hands"). */
   .sel.modes{gap:4px} .sel.modes button{font-size:15px; padding:0 6px}
   .sel.modes .mfree{display:block; font-size:15px; font-weight:650; color:var(--accent); line-height:1.15}
   .sel.modes .mfree .mw{display:inline} .sel.modes .mfree .mn{display:none}
   @media (max-width:389px){ .sel.modes .mfree .mw{display:none} .sel.modes .mfree .mn{display:inline} }
-  /* Postflop and Full hands under the table (the 12-17 round, R2; study.js tblSpotHtml). What the lit street chip holds, one
-     short line under the chips. Under a table: the free hand's line and a Full hand's count small, the situation at the size
-     of the question, then your cards and the answers (the action so far is the table's own line: F2). A Postflop spot's table
-     (#drillTable.ston) takes the Full hand's room; its board is the table's, so the hand row under it is your two cards alone. */
+  /* Postflop and Full hands on the table: their look is table.css's ("The decision, read top down", 2026-12-26). */
   #drillTable.ston{margin:-6px 0 0}
-  #drillSpot.tview{font-size:16px; line-height:1.35; margin-top:8px}
-  #drillSpot.tview .tastetag,#drillSpot.tview .tastetag.used{display:inline-block; margin:0 0 6px; padding:2px 8px; font-size:13px; font-weight:600}
-  #drillSpot.tview .dmeta{margin:0 0 6px; font-size:13px; color:var(--dim)}
-  #drillSpot.tview .dnow{color:var(--text)}
-  #drillSpot.tview .dnow .term{white-space:normal}
   #drillTable.ston ~ #drillHand{margin:10px 0 2px}
-  #drillTable.ston ~ #drillQ{margin-top:6px; margin-bottom:10px}
-  /* answered: the words under the table give their room to the verdict, as a Full hand's do (table.css); the page keeps them
-     for VoiceOver */
-  #drillTable.ston.answered ~ #drillSpot > .dnow,#drillTable.ston.answered ~ #drillQ{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
   @media (max-height:700px){
     #drillTable.ston ~ #drillHand .hole .pt-card{--w:38px !important}
   }
@@ -1662,6 +1666,10 @@
     background:var(--card); color:var(--dim); font-size:13px; font-weight:600}
   .sel button.on{color:#fff; background:var(--ink); border-color:var(--ink)}
   .sel button.on .mfree{color:#fff}
+  /* the situations take the width their words need: at equal thirds "Facing a raise" touched its chip's edges (2026-12-26) */
+  #selSit{flex-wrap:nowrap}
+  #selSit button{flex:1 1 auto; min-width:0; padding-left:8px; padding-right:8px}
+  @media (max-width:374px){ #selSit button{flex:1; padding-left:0; padding-right:0} }
   .sel.sub{flex-wrap:nowrap} .sel.sub button{min-width:0}
   /* Seat chips: "UTG–LJ" is the one long name, so it takes the width it needs and never breaks
      at the dash on a 320pt phone; the short codes share the rest. */
@@ -2361,7 +2369,7 @@
   html[lang="zh-Hans"] #tableBoard .prognote,html[lang="zh-Hans"] #sMore label,
   html[lang^="zh"] p.freeline,html[lang="zh-Hans"] #oddsStat,
   html[lang="zh-Hant"] #cardRef details > summary,html[lang="zh-Hant"] #handPanel label[for="note"],
-  html[lang="zh-Hant"] #homeDaily .dturn,html[lang^="zh"] #drillSpot .tastetag,html[lang^="zh"] #proHaveHow{word-break:keep-all; overflow-wrap:anywhere}
+  html[lang="zh-Hant"] #homeDaily .dturn,html[lang^="zh"] #drillTag .tastetag,html[lang^="zh"] #proHaveHow{word-break:keep-all; overflow-wrap:anywhere}
   /* The Pro line under the price (永不续费 whole at 390pt) and Japanese's ownership and proof lines left the Pro screen with
      the lines themselves (2026-12-15, HOME1; HOME-2026-12-15 §8.3), and their rules with them. */
   /* The Pro tiles' names break where the catalog marks it (U+200B: 看清你 / 赢在哪里), never one
@@ -2522,7 +2530,7 @@
   .prevline{color:var(--text)}
   /* Static text is never teal (teal is the tap colour): the free hand's label takes a teal rule and
      white words, and the replay's labels, the draw's name and Who?'s "You" go white or grey. */
-  #drillSpot .tastetag:not(.used){color:var(--text); background:none; border-left:2px solid var(--accent); border-radius:0; padding:3px 0 3px 10px}
+  #drillTag .tastetag:not(.used){color:var(--text); background:none; border-left:2px solid var(--accent); border-radius:0; padding:3px 0 3px 10px}
   #drillSpot .rep{color:var(--dim)}
   .tag,.gld{color:var(--text); font-weight:600}
   #drillHand .drawname:not(.dim){color:var(--text)}
@@ -2970,17 +2978,19 @@
   <div id="studyDrill">
     <div id="drillHead" hidden></div>
     <div class="sel modes" id="drillMode"></div>
-    <div id="drillOptsBtn"></div>
-    <div class="optpanel" id="drillOpts" hidden></div>
     <div class="panel">
-      <div id="drillTable" hidden></div>
       <div id="drillSpot"></div>
+      <div id="drillTable" hidden></div>
+      <div id="drillAid" hidden></div>
       <div id="drillHand"></div>
       <div id="drillQ"></div>
       <div id="drillBtns"></div>
+      <div id="drillTag" hidden></div>
       <div id="drillTip" hidden></div>
       <div id="drillFb" hidden></div>
     </div>
+    <div id="drillOptsBtn"></div>
+    <div class="optpanel" id="drillOpts" hidden></div>
     <div id="drillStats" hidden></div>
   </div>
 </section>
