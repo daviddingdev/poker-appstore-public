@@ -974,9 +974,13 @@
      the top and scrolls under the fade, never cut off above. */
   #intro .islide{margin:auto 0; flex:none; width:100%; max-width:440px; align-self:center}
   #intro .ipic{margin:0 0 26px; pointer-events:none; -webkit-user-select:none; user-select:none; display:flex; justify-content:center}
-  #intro .wfan .pt-card{margin:0 -4px}
-  #intro .wfan .pt-card:first-child{transform:rotate(-8deg) translateY(4px)}
-  #intro .wfan .pt-card:last-child{transform:rotate(8deg) translateY(4px)}
+  /* The first screen opens on the app's own mark, the winking card (2026-12-30, the rebrand), on its hard lip as a button is. */
+  #intro .wmark .wtile{width:128px; height:128px; border-radius:29px; background:var(--sun); box-shadow:0 6px 0 var(--sun-lip); overflow:hidden; display:block}
+  #intro .wmark svg{display:block; width:100%; height:100%}
+  #intro .wmark .mkr{fill:var(--pip)} #intro .wmark .mkw{fill:var(--card)} #intro .wmark .mki{fill:var(--ink)}
+  #intro .wmark .mkp{fill:var(--accent); stroke:var(--accent); stroke-linejoin:round}
+  #intro .wmark .mkl, #intro .wmark .mkt{fill:none; stroke:var(--ink); stroke-linecap:round}
+  #intro .wmark .mkt{stroke:var(--tint)}
   #intro .wh{margin:0 0 10px; text-wrap:balance}
   #intro .wline{color:var(--dim); font-size:17px; line-height:1.45}
   #intro .welcome .pt-opts{margin-top:18px}
@@ -1006,7 +1010,7 @@
   /* The cards in an answer row are cards, with the edge a card on a white sheet has (design-6). */
   #intro .pt-opt .pt-card{box-shadow:0 calc(var(--w)*.07) 0 var(--lip), 0 0 0 1.5px var(--line)}
   /* The 4-inch SE (568pt, 20 of them status bar): a little less air. */
-  @media (max-height:600px){ #intro .ipic{margin-bottom:16px} #intro .wline{font-size:15.5px} #intro .welcome .pt-opts{margin-top:12px} #intro .welcome .pt-opt{min-height:50px; padding:9px 12px} }
+  @media (max-height:600px){ #intro .ipic{margin-bottom:20px} #intro .wmark .wtile{width:96px; height:96px; border-radius:22px} #intro .wline{font-size:15.5px} #intro .welcome .pt-opts{margin-top:12px} #intro .welcome .pt-opt{min-height:50px; padding:9px 12px} }
   /* Big phones (780pt and taller) get bigger type and cards rather than more empty ground (David, 2026-11-01:
      "make sure we use the pro sizing"). */
   @media (min-height:780px){
