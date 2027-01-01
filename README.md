@@ -83,4 +83,4 @@ native plugins of its own (the purchase, the rating sheet, the app's link).
 Twenty-one Node test suites run the app's scripts in a shimmed DOM, drive the storage layer against a fake
 file system that evicts on command, and check every chart and odds figure against a brute-force count.
 
-_Last updated December 2026._
+_Last updated January 2027._

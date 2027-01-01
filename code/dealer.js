@@ -40,13 +40,13 @@
     var hero = ORDER[rnd(6)];
     var deck = makeDeck(), di = 0;
     var openerSeat = null, threeBettor = null, jammer = null;
-    var callers = 0, limpers = 0, viaLimp = false;
+    var callers = 0, limpers = 0, viaLimp = false, caller = null;   // caller: who called the open first (the solve's squeeze needs the seat)
 
     for (var idx = 0; idx < ORDER.length; idx++) {
       var seat = ORDER[idx];
       var c1 = deck[di++], c2 = deck[di++];
       if (seat === hero) {
-        return classify(hero, depth, bd, openerSeat, threeBettor, jammer, callers, limpers, viaLimp, c1, c2);
+        return classify(hero, depth, bd, openerSeat, threeBettor, jammer, callers, limpers, viaLimp, c1, c2, caller);
       }
       var p = P().pct(P().handLabel(c1, c2));
       if (p == null) continue;
@@ -62,7 +62,7 @@
       } else if (openerSeat) {                               // facing a single open
         var th = (seat === 'SB' || seat === 'BB') ? P().blindVsThresholds(seat, bd, openerSeat) : P().vsThresholds(bd, openerSeat);
         if (p <= th.tb * LIVE_3B) threeBettor = seat;
-        else if (p <= th.tb * LIVE_3B + (th.call - th.tb) * LIVE_COLD) callers++;
+        else if (p <= th.tb * LIVE_3B + (th.call - th.tb) * LIVE_COLD) { callers++; caller = seat; }
       } else if (limpers > 0) {                              // limped pot so far
         if (p <= P().isoThreshold(seat, bd)) { openerSeat = seat; callers = limpers; limpers = 0; viaLimp = true; }
         else if (p <= P().isoThreshold(seat, bd) + LIMP_EXTRA[seat] * LIVE_OVERLIMP) limpers++;
@@ -79,7 +79,7 @@
     return null;
   }
 
-  function classify(hero, depth, bd, openerSeat, threeBettor, jammer, callers, limpers, viaLimp, c1, c2) {
+  function classify(hero, depth, bd, openerSeat, threeBettor, jammer, callers, limpers, viaLimp, c1, c2, caller) {
     if (jammer) {
       if (hero !== 'BB') return null;                       // only BB jam-calls are solved
       return { kind: 'calljam', pos: jammer, depth: Math.min(depth, 15), c1: c1, c2: c2 };
@@ -87,7 +87,7 @@
     if (threeBettor && openerSeat)
       return { kind: 'cold3b', opener: openerSeat, raiser: threeBettor, vseat: hero, depth: bd >= 20 ? bd : 20, c1: c1, c2: c2 };
     if (openerSeat && callers > 0)
-      return { kind: 'squeeze', opener: openerSeat, vseat: hero, callers: Math.min(callers, 2), limped: viaLimp || undefined, depth: bd, c1: c1, c2: c2 };
+      return { kind: 'squeeze', opener: openerSeat, vseat: hero, callers: Math.min(callers, 2), caller: callers === 1 && caller || undefined, limped: viaLimp || undefined, depth: bd, c1: c1, c2: c2 };
     if (openerSeat)
       return { kind: 'vs', opener: openerSeat, vseat: hero, blind: (hero === 'SB' || hero === 'BB') ? hero : null, depth: bd, c1: c1, c2: c2 };
     if (limpers > 0) {

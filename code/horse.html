@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#eceefb">
 <meta name="color-scheme" content="light">
+<script src="theme.js"></script>
 <title>HORSE Cheat Sheet</title>
 <style>
   /* The app's light theme (2026-12, "morning table"): the page is white inside the app's white
@@ -14,6 +15,11 @@
     --line:#daddf3; --line2:#dadcf1;
     --val:#0a7046; --warn:#8a5a00; --info:#3f45c9; --accent:#3f45c9;
   }
+  /* The dark app's own values (index.html html[data-theme="dark"]): the page is the night's sheet. On paper it prints light. */
+  @media screen{ html[data-theme="dark"]{color-scheme:dark;
+    --bg:#20244c; --panel:#262b58; --lip:#080917; --ink:#e9ebf9; --ink2:#a6aad3; --ink3:#a6aad3;
+    --line:#363c70; --line2:#2d3263;
+    --val:#4fd09a; --warn:#e5b354; --info:#a5abff; --accent:#a5abff;} }
   *{box-sizing:border-box}
   .card,.rule,.lead,.walk{box-shadow:0 3px 0 var(--lip)}   /* white sheets on the app's hard lip */
   body{margin:0; background:var(--bg); color:var(--ink);

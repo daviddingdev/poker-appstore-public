@@ -15,6 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Pocket Tells</title>
+<script src="theme.js"></script>
 <script src="i18n.js"></script>
 <script src="storage.js"></script>
 <script src="charts.js"></script>
@@ -63,6 +64,16 @@
        draw with (ui.css .pt-h2, .pt-h3, .pt-body, .pt-sub, .pt-cap; .pt-sheet, .pt-opt, .pt-btn, .pt-btn.small), named
        once, so the old base parts below draw the same ones: a screen's title, a card's title, reading, a second line, a
        caption; a sheet, an answer, a row, a button, a small button, a pill. test_design holds the two to one scale. */
+    /* Words on a fill (2026-12-31, the dark app): each fill names the words that go on it, so a fill that turns over at night
+       takes its words with it. On the sunflower, always ink; on an ink pill, on the accent, on a green or red fill, white here.
+       --thumb is a switch's chosen segment; --off a button that waits; --back a card's back and its hatch; --chip a poker chip,
+       its lip and its broken ring; --scrim what a dialog lies on. The charts' three answers: raise, call, fold (--ch-r, --ch-c,
+       --ch-f) and the re-raise (--ch-3), each with its words (…o). They must differ in lightness as well as hue (test_design). */
+    --on-sun:#191b3f; --on-ink:#ffffff; --on-accent:#ffffff; --on-fill:#ffffff; --ink-lip:#080919; --thumb:#ffffff;
+    --off:#d9dcf4; --off-ink:#8387b0; --off-lip:#c2c6e8; --back:#191b3f; --back2:#3a3e86;
+    --chip:var(--accent); --chip-lip:var(--ink); --chip-ring:#ffffff; --scrim:rgba(25,27,63,.45);
+    --ch-r:var(--accent); --ch-ro:#ffffff; --ch-c:var(--go); --ch-co:var(--ink); --ch-3:var(--raise3); --ch-3o:var(--ink);
+    --ch-f:var(--card2); --ch-fo:var(--text);
     --fs-title:25px; --fs-head:19px; --fs-body:17px; --fs-sub:15px; --fs-cap:13px;
     --r-sheet:22px; --r-opt:20px; --r-row:18px; --r-btn:17px; --r-small:14px; --r-pill:999px;
   }
@@ -72,12 +83,44 @@
   html.deck4 .pt-card[data-s="d"]{color:var(--deck4-d)} html.deck4 .pt-card[data-s="c"]{color:var(--deck4-c)}
   /* A card drawn dim (not one of the hand's cards: ui.css .pt-card.dim) reads ink 2 in either deck (ROUND-2026-12-10 WP8). */
   html.deck4 .pt-card.dim[data-s]{color:var(--ink2)}
+  /* The dark app (2026-12-31; the owner: "we need to have a dark version of the app"): the same table at night. theme.js
+     puts data-theme="dark" on <html> (Settings › Appearance; Automatic follows the phone), and everything dark hangs from
+     that attribute, so the light app is untouched. A deep ink-navy ground, sheets a step lighter on a lip darker than the
+     ground, soft near-white words, the sunflower button as it is with ink words. Ink turns over: an ink pill is the soft
+     white with ink words. Playing cards stay cards, light faces a little softened (--face), ink and red as by day.
+     Text is 4.5:1 or more on the ground, a sheet, --card2, the table and the green tint, and marks 3:1 (test_design works
+     them out from this block). The accent's night shades are app-ui.js ACCENTS; what tokens alone cannot say is in ui.css,
+     pics.css and table.css under "the dark app". Shared pictures stay light (app-home.js CARD_INK). */
+  html[data-theme="dark"]{color-scheme:dark;
+    --bg:#11132b; --card:#20244c; --card2:#2d3263; --line:#363c70;
+    --text:#e9ebf9; --dim:#a6aad3; --accent:#a5abff; --accent-rgb:165,171,255; --green:#4fd09a; --red:#ff8a94;
+    --spade:#e9ebf9; --heart:#ff8a94; --diamond:#ff8a94; --club:#e9ebf9;
+    --sun:#ffd037; --sun-lip:#b98800; --go:#46cb93; --go-tint:#173b36; --go-deep:#38b781; --go-rgb:70,203,147;
+    --pip:#f0596b; --tint:#474e8c; --rowchev:#7f86c9; --lip:#080917; --table:#2a2f62; --ink:#e9ebf9; --ink2:#a6aad3;
+    --ink-rgb:233,235,249; --bg-rgb:17,19,43; --raise3:#e07a3f;
+    --face:#f1f2fb; --face-ink:#191b3f; --face-h:#cf2e42; --face-d:#cf2e42; --face-c:#191b3f; --face-lip:#a3a8d2;
+    --on-sun:#191b3f; --on-ink:#11132b; --on-accent:#11132b; --on-fill:#11132b; --ink-lip:#8f94bd; --thumb:#4b5296;
+    --off:#2d3263; --off-ink:#8a90c4; --off-lip:#080917; --back:#2f3580; --back2:#5259ad;
+    --chip:color-mix(in srgb, var(--accent) 72%, #11132b); --chip-lip:#0b0c20; --chip-ring:#f1f2fb; --scrim:rgba(4,5,16,.66);
+    --ch-r:var(--accent); --ch-ro:#11132b; --ch-c:#1c7f54; --ch-co:#ffffff; --ch-3:var(--raise3); --ch-3o:#11132b;
+    --ch-f:var(--card2); --ch-fo:var(--text);
+    --rail:#3d4384; --paper:#353b78; --paper-line:#565eaa; --sketch:#5d64aa; --sketch-line:#363c74;   /* a drawn table's rail; a picture's paper, its edge, its unlit inks (pics.css) */
+    --on-pc:#ffffff; --on-sun2:#4b4e7a}   /* the letter on a person's colour; quieter words on the sunflower */
+  html[data-theme="dark"].deck4{--diamond:#86b6ff; --club:#5fd08d; --face-d:var(--deck4-d); --face-c:var(--deck4-c)}
+  /* The screen's two edges (2026-12-31, the owner on an iPhone 18 Pro: "the bottom tab isn't aligned at the bottom of phone and
+     top there's slight room too"). The system's safe areas are larger than what they keep clear: the island ends 11pt over the
+     top one, the home bar's line stands 13pt high in the 34 of the bottom one. --top-in is the room over the top bar, 8pt less
+     than the inset where there is an island or a notch (an inset of 44 and up; an SE's 20 stays whole). --bar-in is what the
+     tab bar adds under its own 57.5pt, 12pt less than the inset; the bar gives 4 of it to the room over its icons. Whatever
+     clears either bar adds these, never env() itself. Both are 0 in a desktop browser (CLAUDE.md rule 8). */
+  :root{--top-in:calc(env(safe-area-inset-top, 0px) - clamp(0px, env(safe-area-inset-top, 0px) - 36px, 8px));
+    --bar-in:max(0px, env(safe-area-inset-bottom, 0px) - 12px)}
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
   /* Paint the status-bar inset. Without this, content scrolls under the clock and the
      Dynamic Island with nothing behind it — cosmetic against text, genuinely unreadable
      when a bright button passes beneath. */
   body::before{content:''; position:fixed; top:0; left:0; right:0; z-index:30;
-    height:env(safe-area-inset-top); background:var(--bg)}
+    height:var(--top-in); background:var(--bg)}
   /* A cold launch's first 1–4 frames had no top inset (f949155: 160 launches). WKWebView answers
      env(safe-area-inset-top) with 0 until a committed frame has told it the page is viewport-fit=cover,
      so the title sat over the clock, then dropped 20pt (SE) or 62pt (Pro Max) 30–60 ms later. This
@@ -98,9 +141,9 @@
   html,body{margin:0; padding:0; background:var(--bg); color:var(--text);
     font:500 16px/1.45 var(--font);
     -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%}
-  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  body{padding-bottom:calc(72px + var(--bar-in))}   /* the bar (57.5), a lip and the 12 between cards */
   button{touch-action:manipulation; -webkit-user-select:none; user-select:none; font-family:inherit}
-  header{padding:calc(8px + env(safe-area-inset-top)) 16px 8px; display:flex; align-items:center; gap:8px;
+  header{padding:calc(8px + var(--top-in)) 16px 8px; display:flex; align-items:center; gap:8px;
     max-width:var(--maxw); margin:0 auto; width:100%}
   main{max-width:var(--maxw); margin:0 auto; width:100%}
   header h1{font-size:19px; font-weight:800; margin:0; letter-spacing:-.02em; display:flex; align-items:center; gap:9px}
@@ -134,8 +177,8 @@
   input[type=date]::-webkit-calendar-picker-indicator{margin:0; padding:0}
   /* iOS scrolls a focused field to the viewport top, which now sits UNDER the sticky
      header. Reserve that height so it lands below it instead. */
-  input,textarea,select{scroll-margin-top:calc(96px + env(safe-area-inset-top))}
-  .panel{scroll-margin-top:calc(60px + env(safe-area-inset-top))}
+  input,textarea,select{scroll-margin-top:calc(96px + var(--top-in))}
+  .panel{scroll-margin-top:calc(60px + var(--top-in))}
   /* Monospace is the shorthand's alone (ROUND-2026-12-10 WP8; design-consistency/monospace-labels): Quick's box, where a
      hand is typed in its tokens. Guided's box takes sentences (#tab-log.guided #action), and Settings' paste box and
      Odds' range box are words, in the app's own face. */
@@ -143,7 +186,7 @@
   #action{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .seg{min-height:46px}
   input:focus,textarea:focus{border-color:var(--accent)}
-  ::placeholder{color:#5d6088; opacity:1}   /* 4.85:1 on --card2 and 6.0:1 on the white field (light theme 2026-12; on the dark field #8b8b94 was 4.58:1, #6d6d76 3.0:1; 1.2 RC, Pm8) */
+  ::placeholder{color:var(--dim); opacity:1}   /* 4.85:1 on --card2 and 6.0:1 on the white field (light theme 2026-12; on the dark field #8b8b94 was 4.58:1, #6d6d76 3.0:1; 1.2 RC, Pm8) */
   .row{display:flex; gap:10px; align-items:flex-end}
   .row>*{flex:1; min-width:0}
   .row .lab{margin-top:0}
@@ -156,9 +199,9 @@
      track as tall as the fields beside it, its words at 15/700 wherever it sits (it was 14/600, and 15 on four screens). */
   .seg{display:flex; background:var(--card2); border:0; padding:1px; border-radius:12px; overflow:hidden}
   .seg button{flex:1; height:44px; padding:0; background:none; border:0; border-radius:11px; color:var(--dim); font-size:15px; font-weight:700}
-  .seg button.on{background:var(--card); color:var(--text); box-shadow:0 0 0 1px var(--line), 0 1px 0 var(--lip)}
-  .seg.wl button.on[data-v="+"]{background:var(--green); color:#fff}
-  .seg.wl button.on[data-v="-"]{background:var(--red); color:#fff}
+  .seg button.on{background:var(--thumb); color:var(--text); box-shadow:0 0 0 1px var(--line), 0 1px 0 var(--lip)}
+  .seg.wl button.on[data-v="+"]{background:var(--green); color:var(--on-fill)}
+  .seg.wl button.on[data-v="-"]{background:var(--red); color:var(--on-fill)}
   /* At least a third of the row, wider when a language's two words need it ("Gewonnen", "Verloren"). */
   .seg.wl button{white-space:nowrap}
   html:not([lang="en"]) .seg.wl button{padding:0 8px}
@@ -222,7 +265,7 @@
      hyphenates instead of running past the field under it. */
   html:not([lang="en"]) #resultPanel .lab{-webkit-hyphens:auto; hyphens:auto}
   /* Settings › Language: each name whole, as many to a line as fit. */
-  #langPick button{flex:1 1 auto; padding:9px 12px; white-space:nowrap}
+  #langPick button,#themePick button{flex:1 1 auto; padding:9px 12px; white-space:nowrap}
   /* Settings reads at 15px: what is stored, the backup warning, what each button does, before it is
      tapped (1.2 RC, Pm7). The version line and the licence text stay small. Since ROUND-2026-12-10 WP8 every .mini,
      .prognote and segment reads 15 on every screen, so Settings adds only its labels. */
@@ -247,7 +290,7 @@
   #tab-log.guided #posGrid.figon{display:none}
   .pos{padding:12px 0; border-radius:12px; border:1.5px solid var(--line); background:var(--card);
     color:var(--dim); font-weight:700; font-size:14px; box-shadow:0 2px 0 var(--lip)}
-  .pos.on{border-color:var(--ink); color:#fff; background:var(--ink)}
+  .pos.on{border-color:var(--ink); color:var(--on-ink); background:var(--ink)}
   .slots{display:flex; gap:10px}
   .slot{flex:1; height:62px; border-radius:12px; border:1.5px dashed var(--tint); background:transparent;
     display:flex; align-items:center; justify-content:center; font-size:27px; font-weight:700; color:var(--dim); font-family:var(--num)}
@@ -275,7 +318,7 @@
      from a backup file…" and "Walk me through logging a hand" too. Shorter words are a copy call; the Hand window's
      rows stack instead (#handDetail below). */
   .btn{display:block; width:100%; min-height:52px; padding:12px 18px; border:0; border-radius:var(--r-btn); background:var(--sun);
-    color:var(--ink); font-size:var(--fs-body); font-weight:800; line-height:1.2; letter-spacing:-.005em; box-shadow:0 4px 0 var(--sun-lip);
+    color:var(--on-sun); font-size:var(--fs-body); font-weight:800; line-height:1.2; letter-spacing:-.005em; box-shadow:0 4px 0 var(--sun-lip);
     text-wrap:balance; transition:transform .09s, box-shadow .09s}
   label.btn{display:flex; align-items:center; justify-content:center}
   .btn:active{transform:translateY(4px); box-shadow:0 0 0 var(--sun-lip)}
@@ -417,7 +460,7 @@
   .filters{display:flex; gap:6px; margin-bottom:8px}
   .filters button{min-height:44px; padding:7px 14px; border-radius:99px; border:1.5px solid var(--line); background:var(--card);
     color:var(--dim); font-size:13px; font-weight:600}
-  .filters button.on{background:var(--ink); border-color:var(--ink); color:#fff}
+  .filters button.on{background:var(--ink); border-color:var(--ink); color:var(--on-ink)}
   .dayhead{display:flex; justify-content:space-between; align-items:baseline; padding:14px 2px 4px;
     font-size:13px; font-weight:600; color:var(--dim)}
   .dayhead .dnet{font-weight:700; text-transform:none; letter-spacing:0}
@@ -497,7 +540,7 @@
      test, Rm1 to Rm3). An invisible box from the form's top, a screen less that margin tall, gives
      the page the room; a form taller than the screen needs none. */
   #resultPanel{position:relative}
-  #resultPanel::after{content:''; position:absolute; top:0; left:0; width:1px; height:calc(100vh - 60px - env(safe-area-inset-top));
+  #resultPanel::after{content:''; position:absolute; top:0; left:0; width:1px; height:calc(100vh - 60px - var(--top-in));
     visibility:hidden; pointer-events:none}
   /* An old result saved with its buy-in blank (app-results buyinMissing): the line under it, in the
      tap colour, since the row is the way to add it. */
@@ -509,14 +552,14 @@
      is the old 8 + 27 + 1 + 6 and its .5px edge, so every number that clears the bar still holds. */
   nav{position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card);
     border-top:1.5px solid var(--line); z-index:20;
-    padding-bottom:env(safe-area-inset-bottom);
+    padding-bottom:calc(var(--bar-in) - min(4px, var(--bar-in)));
     padding-left:max(0px, calc((100% - var(--maxw)) / 2));
     padding-right:max(0px, calc((100% - var(--maxw)) / 2))}
-  nav button{flex:1; padding:4px 0 6px; background:none; border:0; color:var(--dim); font-size:11px; font-weight:700}
+  nav button{flex:1; padding:calc(4px + min(4px, var(--bar-in))) 0 6px; background:none; border:0; color:var(--dim); font-size:11px; font-weight:700}
   nav button .ic{display:flex; align-items:center; justify-content:center; width:46px; height:30px; margin:0 auto 1px; border-radius:15px}
   nav button .ic svg{width:24px; height:24px}
   nav button.on{color:var(--text)}
-  nav button.on .ic{background:var(--sun)}
+  nav button.on .ic{background:var(--sun); color:var(--on-sun)}
   /* A label is one line whatever the language (i18n-ready-8): at 320pt each tab is 64pt wide, and a translation that
      wrapped made the bar taller than every number that clears it. A label too long for its slot ends in an ellipsis
      rather than run into its neighbour; the translators' note asks for about 10 characters. The labels are 11px, and
@@ -525,7 +568,7 @@
   nav button{min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-left:1px; padding-right:1px}
   @media (max-width:340px){ nav button{font-size:10px; letter-spacing:-.01em} }
   #sheet{position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1.5px solid var(--line);
-    border-radius:22px 22px 0 0; padding:12px 14px calc(14px + env(safe-area-inset-bottom)); z-index:30;
+    border-radius:22px 22px 0 0; padding:12px 14px calc(14px + var(--bar-in)); z-index:30;
     box-shadow:0 -4px 0 var(--lip)}
   #sheet h4{margin:0 0 8px; font-size:15px; color:var(--dim); font-weight:600; display:flex; align-items:center}
   /* What the picker is waiting for ("Now pick a suit.") takes its header's place until the next tap: as
@@ -537,12 +580,12 @@
   #sheet .ranks{display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:10px}
   #sheet .ranks button,#sheet .suits button{padding:12px 0; border-radius:12px; border:1.5px solid var(--line);
     background:var(--card); color:var(--text); font-size:17px; font-weight:800; box-shadow:0 2px 0 var(--lip)}
-  #sheet .ranks button.on{border-color:var(--ink); background:var(--ink); color:#fff}
+  #sheet .ranks button.on{border-color:var(--ink); background:var(--ink); color:var(--on-ink)}
   #sheet .ranks .tnote{display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--dim); white-space:nowrap}
   #sheet .suits{display:grid; grid-template-columns:repeat(4,1fr); gap:6px}
   #sheet .suits button{font-size:24px}
   #sheetDone{margin-top:10px}
-  #toast{position:fixed; left:50%; transform:translateX(-50%); bottom:92px; background:var(--ink); color:#fff;
+  #toast{position:fixed; left:50%; transform:translateX(-50%); bottom:92px; background:var(--ink); color:var(--on-ink);
     padding:10px 18px; border-radius:99px; font-size:14px; font-weight:600; z-index:50; box-shadow:none;
     width:max-content; max-width:calc(100vw - 32px); pointer-events:none}
   /* The pill is words only, so it never takes a tap, and it is as wide as its words (left:50% held
@@ -551,7 +594,7 @@
      Rewritten 2026-12-15 (HOME1; HOME-2026-12-15 §8.3, §15.7g): no :has() (iOS 16.4, BRIEF rule 10). A screen with a fixed
      foot sets body.footup while it shows (the Pro screen's buy row, renderPro), and toast() (app-core.js) lifts a toast shown
      then above the foot with this class: 184pt clears a foot of 170 (14 fade, 52 button, 2, 44 Restore, 58 over the bar). */
-  #toast.overfoot{bottom:calc(184px + env(safe-area-inset-bottom))}
+  #toast.overfoot{bottom:calc(184px + var(--bar-in))}
   input[type=file]{width:100%; font-size:16px; color:var(--dim)}
   /* The native file control rendered as a light "Choose File / No file chosen" strip; the
      input stays in the page (so the picker works) and a styled label opens it. Needs a
@@ -607,7 +650,7 @@
      the panel, up to two lines (66pt in English, 129 in German), is a scroll away under the foot, the
      cost of keeping the name in view. */
   .pdetail{grid-column:1 / -1; position:relative; margin-top:2px; padding:10px 10px 2px; border-radius:20px; background:var(--card);
-    border:1.5px solid rgba(var(--accent-rgb),.45); box-shadow:0 3px 0 var(--lip); scroll-margin:calc(104px + env(safe-area-inset-top)) 0 calc(190px + env(safe-area-inset-bottom))}
+    border:1.5px solid rgba(var(--accent-rgb),.45); box-shadow:0 3px 0 var(--lip); scroll-margin:calc(104px + var(--top-in)) 0 calc(190px + var(--bar-in))}
   .pdetail::before{content:''; position:absolute; top:-7px; left:calc(25% - 9px); width:12px; height:12px; background:var(--card);
     border:solid rgba(var(--accent-rgb),.45); border-width:1px 0 0 1px; transform:rotate(45deg)}
   .pdetail.at-r::before{left:calc(75% - 3px)}
@@ -642,14 +685,14 @@
   .ppc.s-h,.ppc.s-d{color:var(--pip)} html.deck4 .ppc.s-d{color:var(--face-d)} .ppc.s-c{color:var(--face-c)}
   /* A card still to come: its back, ink with a fine cross-hatch inside a white rim. */
   .ppc.ppback{background:repeating-linear-gradient(45deg, rgba(255,255,255,.2) 0 .5cqh, transparent .5cqh 2.2cqh),
-      repeating-linear-gradient(-45deg, rgba(255,255,255,.2) 0 .5cqh, transparent .5cqh 2.2cqh), var(--ink);
+      repeating-linear-gradient(-45deg, rgba(255,255,255,.2) 0 .5cqh, transparent .5cqh 2.2cqh), var(--back);
     box-shadow:inset 0 0 0 1.4cqh var(--face), 0 0 0 1px var(--line), 0 1.2cqh 0 var(--lip)}
   .ppboard .ppback:nth-child(4){margin-left:2cqh}
   .pphole .ppc{--h:40cqh}
   .pphole .ppc:first-child{transform:rotate(-8deg) translateX(14%)}
   .pphole .ppc:nth-child(2){transform:rotate(7deg) translateX(-10%) translateY(4%)}
-  .ppchip{flex:none; width:15cqh; height:15cqh; margin-left:5cqh; border-radius:99px; background:var(--accent);
-    border:1.6cqh dashed #fff; box-shadow:0 0 0 1.3cqh var(--accent), 0 1cqh 0 var(--lip)}
+  .ppchip{flex:none; width:15cqh; height:15cqh; margin-left:5cqh; border-radius:99px; background:var(--chip);
+    border:1.6cqh dashed var(--chip-ring); box-shadow:0 0 0 1.3cqh var(--chip), 0 1cqh 0 var(--lip)}
   .pp-big .ppfelt{gap:4.5cqh}
   .pp-big .ppboard{align-items:flex-start; gap:4.5cqh}
   .ppst{display:flex; flex-direction:column; align-items:center; gap:2cqh}
@@ -671,10 +714,10 @@
     box-shadow:0 0 0 1px var(--line), 0 1.2cqh 0 var(--lip)}
   .ppsheet.front{grid-template-columns:repeat(13, 1fr); grid-template-rows:repeat(13, 1fr); gap:max(1px, .55cqh); transform:translateY(2%)}
   .ppsheet i{border-radius:1px; background:var(--card2)}
-  .ppsheet.front i.in{background:var(--accent)}
+  .ppsheet.front i.in{background:var(--ch-r)}
   .ppsheet.back{grid-template-columns:repeat(9, 1fr); grid-template-rows:repeat(9, 1fr); gap:max(1px, .9cqh)}
   .ppsheet.back i{border-radius:1.5px; background:var(--card2)}
-  .ppsheet.b1 i.on{background:var(--raise3)} .ppsheet.b2 i.on{background:var(--go)}
+  .ppsheet.b1 i.on{background:var(--ch-3)} .ppsheet.b2 i.on{background:var(--ch-c)}
   .ppsheet.b1{transform:translate(-22%, -3%) rotate(-12deg)}
   .ppsheet.b2{transform:translate(22%, -3%) rotate(11deg)}
   .pp-big .ppsheet{width:min(90cqh, 46cqw)}
@@ -807,7 +850,7 @@
   /* Down to the screen's edge, under the tab bar's layer (20): the bar is translucent, and over the
      foot it shows the page's ground, not the lines scrolling behind the button. */
   .profoot{position:fixed; left:0; right:0; bottom:0; z-index:19;
-    padding:14px max(12px, calc((100% - var(--maxw)) / 2 + 12px)) calc(58px + env(safe-area-inset-bottom));
+    padding:14px max(12px, calc((100% - var(--maxw)) / 2 + 12px)) calc(58px + var(--bar-in));
     background:linear-gradient(to bottom, rgba(var(--bg-rgb),0), var(--bg) 14px)}
   .profoot .btn{min-height:52px}
   #tab-pro .profoot .linkish{display:block; margin:2px auto 0; padding:12px 16px; min-height:44px; color:var(--dim); font-size:14px}
@@ -914,9 +957,6 @@
      its own glyph, a clipboard (Hands' tab draws a page), and on a tab its name beside it, in the bar's tap colour as
      Back is. Where the name would cut the tab's (header.tight: app-log.js fitBar) and on a window, the icon alone. */
   #sheetOpen{color:var(--accent); gap:5px; margin:-8px 0; padding:8px 6px}
-  /* Learn's Guides button (HOME2), left of the cheat sheet: .gear's -8pt right margin let the cheat sheet's box, drawn after it,
-     take Guides' right 6pt (3 from 430pt): 38pt to tap (the HOME2 review). It ends where it is drawn, so both keep 44pt. */
-  #hdGuides{margin-right:0}
   /* Home's Settings gear (R5, 2026-12-17), the bar's last control on Home: ink 2 like Guides (a place, not the tap colour's
      cheat sheet), 44x44, its 23pt glyph; 4pt from PRO, so the two never read as one control. Its box ends 2pt inside the bar
      (.gear's -8pt right margin took it past the edge, which fitBar reads as no room), its glyph on the title's 12pt inset. */
@@ -967,20 +1007,17 @@
      (ui.css); the rules here only place them in the overlay. Each step fits a 320×568 phone; one that
      can't fades at its foot. */
   #intro{position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; flex-direction:column;
-    padding:calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
+    padding:calc(18px + env(safe-area-inset-top)) 18px calc(18px + var(--bar-in))}
   #intro .introtop{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column}
   #intro .introtop.more{-webkit-mask-image:linear-gradient(to bottom, #000 calc(100% - 44px), transparent); mask-image:linear-gradient(to bottom, #000 calc(100% - 44px), transparent)}
   /* Centred in the room the phone has. Taller than the room, the auto margins go to 0: it starts at
      the top and scrolls under the fade, never cut off above. */
   #intro .islide{margin:auto 0; flex:none; width:100%; max-width:440px; align-self:center}
   #intro .ipic{margin:0 0 26px; pointer-events:none; -webkit-user-select:none; user-select:none; display:flex; justify-content:center}
-  /* The first screen opens on the app's own mark, the winking card (2026-12-30, the rebrand), on its hard lip as a button is. */
+  /* The first screen opens on the app's own mark (2026-12-31: the P with a spade in it), on its hard lip as a button is. */
   #intro .wmark .wtile{width:128px; height:128px; border-radius:29px; background:var(--sun); box-shadow:0 6px 0 var(--sun-lip); overflow:hidden; display:block}
   #intro .wmark svg{display:block; width:100%; height:100%}
-  #intro .wmark .mkr{fill:var(--pip)} #intro .wmark .mkw{fill:var(--card)} #intro .wmark .mki{fill:var(--ink)}
-  #intro .wmark .mkp{fill:var(--accent); stroke:var(--accent); stroke-linejoin:round}
-  #intro .wmark .mkl, #intro .wmark .mkt{fill:none; stroke:var(--ink); stroke-linecap:round}
-  #intro .wmark .mkt{stroke:var(--tint)}
+  #intro .wmark .mkp{fill:var(--ink)} #intro .wmark .mks{fill:var(--sun)}
   #intro .wh{margin:0 0 10px; text-wrap:balance}
   #intro .wline{color:var(--dim); font-size:17px; line-height:1.45}
   #intro .welcome .pt-opts{margin-top:18px}
@@ -1027,7 +1064,7 @@
   /* The same at a first launch, where the button is the sunflower Start: focused by showIntro before anything is
      tapped, WebKit ringed it in blue (2026-12 simulator pass). quietFocus (app-boot.js) takes the class off on blur. */
   #introNext.quietfocus:focus{outline:none}
-  #intro .dots{display:flex; gap:7px; justify-content:center; padding:14px 0 4px}
+  #intro .dots{display:flex; gap:7px; justify-content:center; padding:10px 0 16px}
   #intro .dots i{width:7px; height:7px; border-radius:99px; background:var(--tint); display:block}
   #intro .dots i.on{background:var(--accent)}
   #intro .navrow{display:flex; gap:10px; align-items:center}
@@ -1261,7 +1298,7 @@
      lesson): --livebar is its height as drawn and its margin, set by app-home.js guideRoom, 0 with no bar. */
   #guideFrame{width:100%; border:0; display:block; background:var(--card);
     border:1px solid transparent; border-radius:18px;
-    height:calc(100dvh - 111.5px - var(--livebar, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+    height:calc(100dvh - 111.5px - var(--livebar, 0px) - var(--top-in) - var(--bar-in))}
   /* A row that opens a guide is a press, not text: a long-press neither selects its words nor offers the link's menu
      (the wave-2 Simulator touch check, 12-10: a held Guides row selected its text with handles, as a web page does). */
   .libitem{display:block; text-decoration:none; background:var(--card); border:1.5px solid var(--line);
@@ -1338,25 +1375,25 @@
   .cellread{margin:6px 0 8px; min-height:48px; font-size:17px; line-height:1.4; color:var(--text)}
   .cellread.hint{font-size:15px; color:var(--dim)}
   .cellread .ch{font-size:21px}
-  .cellread .ca{padding:1px 7px; border-radius:7px; background:var(--card2); color:var(--text)}
-  .cellread .ca.in{background:var(--accent); color:#fff} .cellread .ca.tb{background:var(--raise3); color:var(--ink)} .cellread .ca.cl{background:var(--go); color:var(--ink)}
+  .cellread .ca{padding:1px 7px; border-radius:7px; background:var(--ch-f); color:var(--ch-fo)}
+  .cellread .ca.in{background:var(--ch-r); color:var(--ch-ro)} .cellread .ca.tb{background:var(--ch-3); color:var(--ch-3o)} .cellread .ca.cl{background:var(--ch-c); color:var(--ch-co)}
   .g13[data-sel]{outline:2px solid var(--text); outline-offset:1px; position:relative; z-index:1}
   #cardGrid .lg,#studyCard .sel button,#studyCard .sel .sl,#cardMeta,#cardRef summary{font-size:15px}
   /* Charts with mixed frequencies (the 12-17 round, R3): each cell split left to right by its raise (accent), call (go) and
      fold (card2) shares, --r and --rc set per cell; the three differ in lightness as well as hue (about 0.08, 0.28 and 0.78
      relative luminance), so they read apart without colour. The label takes the colour under its middle: white on the
      raise, ink on the rest. A hand out of the range (facing a 3-bet with a hand never raised first) is an empty cell. */
-  .grid13.mix .g13{background:linear-gradient(90deg, var(--accent) 0 var(--r), var(--go) var(--r) var(--rc), var(--card2) var(--rc) 100%); color:var(--ink)}
-  .grid13.mix .g13.in{color:#fff}
+  .grid13.mix .g13{background:linear-gradient(90deg, var(--ch-r) 0 var(--r), var(--ch-c) var(--r) var(--rc), var(--ch-f) var(--rc) 100%); color:var(--ch-co)}
+  .grid13.mix .g13.in{color:var(--ch-ro)}
   .grid13.mix .g13.nr{background:var(--card); color:var(--rowchev); box-shadow:inset 0 0 0 1px var(--line)}
   .pfsum{margin:10px 0 0}
-  .pfbar{display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--card2)}
-  .pfbar i{display:block; height:100%} .pfbar .r{background:var(--accent)} .pfbar .c{background:var(--go)} .pfbar .f{background:var(--card2)}
+  .pfbar{display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--ch-f)}
+  .pfbar i{display:block; height:100%} .pfbar .r{background:var(--ch-r)} .pfbar .c{background:var(--ch-c)} .pfbar .f{background:var(--ch-f)}
   .pfkey{display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin-top:6px; font-size:15px; color:var(--text)}
   .pfkey .of{color:var(--dim)}
   .pfkey .k{width:13px; height:13px; border-radius:3px; display:inline-block; vertical-align:-1px; margin-right:5px}
-  .pfkey .k.r{background:var(--accent)} .pfkey .k.c{background:var(--go)} .pfkey .k.f{background:var(--card2); box-shadow:inset 0 0 0 1px var(--line)}
-  .pfkey .k.c.ring{box-shadow:inset 0 0 0 1.5px var(--ink)}
+  .pfkey .k.r{background:var(--ch-r)} .pfkey .k.c{background:var(--ch-c)} .pfkey .k.f{background:var(--ch-f); box-shadow:inset 0 0 0 1px var(--line)}
+  .pfkey .k.c.ring{box-shadow:inset 0 0 0 1.5px var(--ch-co)}
   .lg .nrkey{flex-basis:100%; color:var(--dim)}
   .cellread .ca{white-space:nowrap}
   .cellbox{min-height:52px; margin:6px 0 8px} .cellbox .cellread{min-height:0; margin:0}
@@ -1432,7 +1469,7 @@
   #livePrev{word-break:normal; overflow-wrap:anywhere}
   #prevStreets{margin-top:4px; min-height:16px}
   #fmtSheet{margin-top:8px; border:1px solid transparent; border-radius:12px; padding:10px; background:var(--card2);
-    scroll-margin:calc(60px + env(safe-area-inset-top)) 0 calc(76px + env(safe-area-inset-bottom))}   /* clear of header and tab bar */
+    scroll-margin:calc(60px + var(--top-in)) 0 calc(76px + var(--bar-in))}   /* clear of header and tab bar */
   .toks button.posk{color:var(--dim); font-size:13px}
   /* Guided · Quick (LAUNCH_PLAN §4.1): one form, two views. The view is a class on the Log
      tab; .g-only / .q-only parts show in one view only — the fields themselves are shared. */
@@ -1492,7 +1529,7 @@
   /* The board row is its button alone (CALM-2026-12-11 §5.4: "Add the flop cards where your story reaches the flop." went;
      the button says it), so there is no hint left to wrap under it or to step aside while the keyboard is up. */
   #actionLab{display:flex; align-items:center; justify-content:space-between; gap:8px;
-    scroll-margin-top:calc(70px + env(safe-area-inset-top))}
+    scroll-margin-top:calc(70px + var(--top-in))}
   /* Quick: the shorthand's keys, each its token (ROUND-2026-12-10 WP8; walk-regular/monospace-hand-stories). The plain
      word under each key was 10px, under the 13pt floor, and at 13 it does not fit a 31pt key ("button" alone is 31):
      VoiceOver says each key's word, the readback under the box says the line in words as it is typed, and Guided is
@@ -1558,7 +1595,7 @@
      11pt monospace before; the felt's line went from 12 to 13 too). */
   .tseat .sc{font:700 13px/1 var(--font); letter-spacing:.02em; color:var(--dim)}
   .tseat::after{content:''; position:absolute; left:0; right:0; top:50%; height:44px; margin-top:-22px}
-  .tseat.on,.tseat.on .sc{color:#fff; background:var(--ink)}
+  .tseat.on,.tseat.on .sc{color:var(--on-ink); background:var(--ink)}
   .tseat.on .sc{background:none}
   .tdealer{position:absolute; transform:translate(-50%,-50%); width:20px; height:20px; border-radius:99px;
     background:var(--face); color:var(--face-ink); font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 1.5px var(--ink)}
@@ -1597,7 +1634,7 @@
      304pt keyboard; Quick's one line is where it was. The caps hold; the simulator's keyboard-up row is the proof. */
   #action{line-height:1.25; overflow-y:auto; max-height:max(76px, min(calc(7.5em + 22px), calc(100vh - 542px)))}
   #tab-log.guided #wordStrip:not([hidden]) + #action,#tab-log.quick #action{max-height:max(76px, min(calc(7.5em + 22px), calc(100vh - 584px)))}
-  #wordStrip{scroll-margin-top:calc(56px + env(safe-area-inset-top))}
+  #wordStrip{scroll-margin-top:calc(56px + var(--top-in))}
   /* The first three hands (LAUNCH_PLAN §4.2): one hint line at a time, in the form's own flow
      just above the section it lights up. Inline, never an overlay: a line moves with the
      keyboard and the safe areas for free, where an overlay is the bug class that shipped twice. */
@@ -1628,7 +1665,7 @@
   /* Lit by the tour, the flag takes a bar of the tap colour at its left edge: a full accent border read as "on". */
   #flagBtn.wtlit{box-shadow:inset 3px 0 0 var(--accent)}
   #wtCard{border:1px solid rgba(var(--go-rgb),.35); border-radius:14px; padding:12px 14px; margin-bottom:10px;
-    background:var(--go-tint); font-size:15px; line-height:1.45; scroll-margin-top:calc(60px + env(safe-area-inset-top))}
+    background:var(--go-tint); font-size:15px; line-height:1.45; scroll-margin-top:calc(60px + var(--top-in))}
   /* Its first line is the Saved strip's, View included (P63), so it is drawn the same way. */
   #wtCard .wtsum{display:flex; align-items:center; gap:8px}
   #wtCard .wtsum b{color:var(--green)}
@@ -1668,12 +1705,14 @@
   .sel{display:flex; gap:5px; margin-bottom:7px; flex-wrap:wrap; align-items:center}
   .sel button{flex:1; min-width:42px; min-height:44px; padding:9px 0; border-radius:10px; border:1.5px solid var(--line);
     background:var(--card); color:var(--dim); font-size:13px; font-weight:600}
-  .sel button.on{color:#fff; background:var(--ink); border-color:var(--ink)}
-  .sel button.on .mfree{color:#fff}
+  /* Charts' stacks: six since 2026-12-31, so 100bb gets the room its digits need; on the narrowest phones three and three */
+  #selDepth button{flex:1 1 auto}
+  @media (max-width:340px){#selDepth button:first-child:nth-last-child(6),#selDepth button:first-child:nth-last-child(6) ~ button{flex:1 1 30%}}
+  .sel button.on{color:var(--on-ink); background:var(--ink); border-color:var(--ink)}
+  .sel button.on .mfree{color:var(--on-ink)}
   /* the situations take the width their words need: at equal thirds "Facing a raise" touched its chip's edges (2026-12-26) */
-  #selSit{flex-wrap:nowrap}
-  #selSit button{flex:1 1 auto; min-width:0; padding-left:8px; padding-right:8px}
-  @media (max-width:374px){ #selSit button{flex:1; padding-left:0; padding-right:0} }
+  /* five situations since 2026-12-31: three over two */
+  #selSit button{flex:1 1 30%; min-width:0; padding-left:4px; padding-right:4px}
   .sel.sub{flex-wrap:nowrap} .sel.sub button{min-width:0}
   /* Seat chips: "UTG–LJ" is the one long name, so it takes the width it needs and never breaks
      at the dash on a 320pt phone; the short codes share the rest. */
@@ -1684,7 +1723,7 @@
   .sel.sub.seats.words button{flex:1 1 28%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:5px 4px; line-height:1.15}
   /* the code under each seat's word: a 13pt label in the app's face (ROUND-2026-12-10 WP8: it was 10.5pt monospace) */
   .sel.sub.seats.words .sc{font:700 13px/1 var(--font); letter-spacing:.02em; color:var(--dim)}
-  .sel.sub.seats.words button.on .sc{color:#fff}
+  .sel.sub.seats.words button.on .sc{color:var(--on-ink)}
   /* Charts › Facing a raise in words, before the seats lesson (study.js renderSelectors, ROUND-2026-12-10 WP10 review):
      beside "Opener:" five words ran past a 390pt card and four past a 320pt one, each cut. A row's label is a line of its
      own over its chips (.lab: "You:" and "Opener:"), the openers three to a line as First in's, two and two when there are
@@ -1692,24 +1731,25 @@
   .sel.sub.lab{flex-wrap:wrap} .sel.sub.lab .sl{flex:0 0 100%}
   .sel.sub.seats.words.four button{flex-basis:40%}
   .sel button{position:relative} .sel button .lkic{position:absolute; top:5px; right:6px; width:8px; height:10px; opacity:.7}
+  .sel.sits button .lkic{top:3px; right:4px}   /* two-line labels reach further right than the stacks' */
   .cardlock{padding:6px 0 2px} .cardlock h3{margin-top:0}
   .sel.sub .sl{flex:0 0 auto; color:var(--dim); font-size:13px; font-weight:500; padding-right:2px}
   .grid13{display:grid; grid-template-columns:repeat(13,1fr); gap:2px; margin:10px 0 6px}
   .g13{aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-size:clamp(8px, 2.4vw, 11px); font-weight:700;
-    letter-spacing:-.3px; border-radius:3px; background:var(--card2); color:var(--text); border:1px solid transparent}
+    letter-spacing:-.3px; border-radius:3px; background:var(--ch-f); color:var(--ch-fo); border:1px solid transparent}
   /* Light theme (2026-12): raise in the accent with white words, call in the green fill, re-raise orange,
      fold the quiet card2, each with ink words. */
-  .g13.in{background:var(--accent); color:#fff}
+  .g13.in{background:var(--ch-r); color:var(--ch-ro)}
   /* A dark inner ring as well as the colour: 3-bet orange and call green collapse to
      near-identical olive under deuteranopia. The legend swatch carries the same ring. */
-  .g13.tb{background:var(--raise3); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink)}
-  .g13.cl{background:var(--go); color:var(--ink)}
+  .g13.tb{background:var(--ch-3); color:var(--ch-3o); box-shadow:inset 0 0 0 1.5px var(--ch-3o)}
+  .g13.cl{background:var(--ch-c); color:var(--ch-co)}
   /* The SB chart's limps beside its raises: hue alone told the old teal and this green apart
      (~1.05:1 in luminance). A dark ring, like the 3-bet cells', does too. */
-  .grid13.sbl .g13.cl,.lg.sbl .k.cl{box-shadow:inset 0 0 0 1.5px var(--ink)}
+  .grid13.sbl .g13.cl,.lg.sbl .k.cl{box-shadow:inset 0 0 0 1.5px var(--ch-co)}
   .lg{display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:13px; color:var(--text); margin-bottom:4px}
-  .lg .k{width:13px; height:13px; border-radius:3px; background:var(--card2); display:inline-block; margin-left:8px}
-  .lg .k.in{background:var(--accent)} .lg .k.tb{background:var(--raise3); box-shadow:inset 0 0 0 1.5px var(--ink)} .lg .k.cl{background:var(--go)}
+  .lg .k{width:13px; height:13px; border-radius:3px; background:var(--ch-f); display:inline-block; margin-left:8px}
+  .lg .k.in{background:var(--ch-r)} .lg .k.tb{background:var(--ch-3); box-shadow:inset 0 0 0 1.5px var(--ch-3o)} .lg .k.cl{background:var(--ch-c)}
   /* The key to the hand names (s, o, T) on a line of its own under the colours (2026-12-16, F1: D7, study.js legend). */
   .lg .dim{flex-basis:100%}
   table.ref{width:100%; border-collapse:collapse; font-size:13.5px}
@@ -1801,7 +1841,7 @@
   /* A white sheet on its lip, ink words (the light theme, 2026-12: the green felt is gone; no casino look). */
   /* Type (1.2, audit P07/P45): two reading sizes at every screen height, 17px for the title, the spot,
      the question and the verdict, 15px for the lesson, the reason, the counts and the notes. */
-  #homeDaily{--term:var(--accent); position:relative; border-radius:20px; padding:11px 15px 13px; margin-bottom:10px; color:var(--text);
+  #homeDaily{--term:var(--accent); position:relative; border-radius:20px; padding:11px 15px 13px; margin-bottom:12px; color:var(--text);
     background:var(--card); box-shadow:0 3px 0 var(--lip)}
   /* Folded to its row (answered, under a session, or a learner's, inside "After the lessons"), it is a row like the ones
      beside it: flat, no lip (the calm round's merge, CALM-2026-12-11 §4 rule 2: only a screen's one card is raised). */
@@ -1894,7 +1934,7 @@
      like close buttons). Right and wrong differ by fill and mark, not by hue alone. */
   #homeDaily .days{display:flex; gap:5px; flex:none}
   #homeDaily .pchip{--c:var(--ink2); width:22px; height:22px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
-    font-size:10px; font-weight:900; color:#fff; line-height:1; text-shadow:none;
+    font-size:10px; font-weight:900; color:var(--on-fill); line-height:1; text-shadow:none;
     background:radial-gradient(circle, var(--c) 0 48%, rgba(255,255,255,.85) 49% 55%, var(--c) 56% 67%, transparent 68%),
       repeating-conic-gradient(var(--c) 0deg 30deg, #fff 30deg 45deg);
     box-shadow:0 1.5px 0 var(--lip)}
@@ -1965,11 +2005,11 @@
      Today's hand: "pro is too high it should still be below charts/odds/guides"). The rows keep their
      order. On Pro, or with the card stepped aside, it takes its margins with it: the tiles and Results
      are 10 apart, one group, as in build 13. */
-  #homePro{margin:22px 0}   /* 22 over Home's two rows, Pro and Settings (HOME2; Practice's Pro row until the home round) */
+  #homePro{margin:12px 0 22px}   /* 12, the gap between every two cards on Home (2026-12-31: 10, 12 and 22 before) */
   /* Rewritten 2026-12-15 (HOME2): the :has() rule that stepped the plain Pro row aside while an answered Today's hand showed
      its own See Pro went: See Pro is in the Today's hand window now, never on Home with the row, and the row holds Settings,
      which never steps aside (BRIEF rule 11: no :has() for anything essential). */
-  #homeRecords{margin-bottom:22px}   /* collapses with the last row's 10px: a 22px break before the how-to */
+  #homeRecords{margin-bottom:12px}   /* collapses with the last row's 10px */
   /* The course on the hub (2026-12, SPEC §1.9): its own group, 22 from what is above and below. learn.js draws
      the card into one of the two boxes; the shell's one-time card for an install from before the course
      (.hubnew) is drawn with the shared pt- classes. Empty, a box takes no room. */
@@ -2123,7 +2163,7 @@
   #hubCourse .hcbar{height:5px; margin-top:6px; border-radius:3px; background:var(--tint); overflow:hidden}
   #hubCourse .hcbar i{display:block; height:100%; border-radius:3px; background:var(--ink)}
   #hubCourse .hcgo{flex:none; display:flex; align-items:center; justify-content:center; min-height:44px; padding:0 16px; border-radius:99px;
-    background:var(--sun); color:var(--ink); font-size:15px; font-weight:800; box-shadow:0 3px 0 var(--sun-lip); white-space:nowrap}
+    background:var(--sun); color:var(--on-sun); font-size:15px; font-weight:800; box-shadow:0 3px 0 var(--sun-lip); white-space:nowrap}
   #hubCourse .hubcourse.hero{flex-wrap:wrap; padding:12px; border-color:transparent; box-shadow:0 4px 0 var(--lip)}
   #hubCourse .hero .hcpic{width:100%; height:104px}
   /* Added 2026-12-15 (HP1, HOME-POLISH P4): on a phone 700pt tall or less the hero's picture gives the tiles' drawings, 49pt now
@@ -2144,6 +2184,9 @@
   /* The three tiles (§3.1 item 4; the .ptile.go part, ui.css): Practice, Game night, Hands, each (content width − 20) / 3 wide
      (§15.12 item 1: 110pt at 375), their drawing over their name and one line. */
   .hubtiles{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin:0 0 12px}
+  /* "Game night" on one line beside its › from 375pt up, so the three names and their › stand level (2026-12-31). */
+  .hubtiles .ptile.go{padding-left:8px; padding-right:8px}
+  .hubtiles .ptile.go .ptl{gap:2px; font-size:14px; letter-spacing:-.02em} .hubtiles .ptile.go .ptl::after{margin-right:0}
   @media (max-width:359px){ .hubtiles .ptile.go .ptl{font-size:13px} .hubtiles{gap:8px} }
   /* The home round's merge (§3.5, 320 wide): a name keeps its words whole. At 13px in a 93pt tile "Practice" still broke inside
      the word ("Practic|e"), and Hands › Analysis' three tiles (a report page: Your game, Swings, All results) at 15px drew
@@ -2165,7 +2208,7 @@
      takes it itself: body::before still paints the status bar's strip, and the ✕ sits clear under it.
      (Simulator-checked only: env() is 0 in a desktop browser, CLAUDE.md rule 8.) */
   body.lesson header{display:none}
-  body.lesson #tab-lesson{padding-top:calc(6px + env(safe-area-inset-top))}
+  body.lesson #tab-lesson{padding-top:calc(6px + var(--top-in))}
   /* The bottom padding stays while typing: dropping it shrank the page under a field focused at the
      very bottom (the result form's Expenses, Swings' Buy-in), the scroll clamped, and the field
      slid 50pt down behind the keyboard's bar (the Mac's f949155, item 5). */
@@ -2173,7 +2216,7 @@
      box starts under the padding and the dim layer scrolls, as the welcome does. Centred by align-items, "Erase
      everything?" in German stood 12pt over the top of a 320x568 screen (French 1pt), under the status bar and out of
      reach (the lead, 2026-12-16, from F1's review of the SE pass). */
-  #ask{position:fixed; inset:0; z-index:120; background:rgba(var(--ink-rgb),.45);
+  #ask{position:fixed; inset:0; z-index:120; background:var(--scrim);
     display:flex; padding:20px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain}
   .askbox{background:var(--card); border:1px solid transparent; border-radius:22px; margin:auto;
     padding:20px; width:100%; max-width:340px; box-shadow:0 4px 0 var(--lip)}
@@ -2625,8 +2668,8 @@
 <link rel="stylesheet" href="sheet.css">
 <link rel="stylesheet" href="pics.css">
 </head>
-<!-- The top bar (CALM-2026-12-11 §3): on a tab, its name; on a window, Back and its name. On Learn's root only, Guides sits
-     left of the cheat sheet (#hdGuides, the book glyph; app-log.js syncHeader shows it, HOME2). Settings is the gear at the
+<!-- The top bar (CALM-2026-12-11 §3): on a tab, its name; on a window, Back and its name. Guides, which had
+     a glyph here on Learn's root until 2026-12-31, is one of Learn's four tiles. Settings is the gear at the
      bar's right (#navData; R5, 2026-12-17, on Home). Since R18 (2026-12-18; the owner: "settings gear should default be in the
      top right i think along with the cheat sheet and pro no matter where we are") the cheat sheet, PRO and the gear are on
      every screen with the bar, each put away on its own screen only; PRO is for everyone, a Pro owner's the quiet badge
@@ -2634,7 +2677,7 @@
 <body class="boot">
 <header>
   <button id="hdBack" class="hdback" hidden></button><h1 id="hdTitle" tabindex="-1">Home</h1>
-  <span class="hstat"><button id="hdGuides" class="gear" aria-label="Guides" hidden><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M4 5.5c2.5-1 5.5-1 8 .8 2.5-1.8 5.5-1.8 8-.8v13c-2.5-1-5.5-1-8 .8-2.5-1.8-5.5-1.8-8-.8z"/><path d="M12 6.3v13"/></svg></button><button id="sheetOpen" class="gear" aria-label="Cheat sheet"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M9 4.5H7.6A2.6 2.6 0 0 0 5 7.1v11.8a2.6 2.6 0 0 0 2.6 2.6h8.8a2.6 2.6 0 0 0 2.6-2.6V7.1a2.6 2.6 0 0 0-2.6-2.6H15"/><rect x="9" y="2.8" width="6" height="3.6" rx="1.3"/><path d="M8.9 11h.01M8.9 14.5h.01M8.9 18h.01M11.6 11h3.6M11.6 14.5h3.6M11.6 18h2.2"/></svg><span class="hdsl" id="hdSheetName" aria-hidden="true"></span></button><button id="navPro" class="propill" aria-label="Get Pro" hidden><span aria-hidden="true">PRO</span></button><button id="navData" class="gear" aria-label="Settings" hidden><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M19.38 10.19 L21.89 10.51 L21.89 13.49 L19.38 13.81 L18.50 15.94 L20.05 17.93 L17.93 20.05 L15.94 18.50 L13.81 19.38 L13.49 21.89 L10.51 21.89 L10.19 19.38 L8.06 18.50 L6.07 20.05 L3.95 17.93 L5.50 15.94 L4.62 13.81 L2.11 13.49 L2.11 10.51 L4.62 10.19 L5.50 8.06 L3.95 6.07 L6.07 3.95 L8.06 5.50 L10.19 4.62 L10.51 2.11 L13.49 2.11 L13.81 4.62 L15.94 5.50 L17.93 3.95 L20.05 6.07 L18.50 8.06Z"/><circle cx="12" cy="12" r="3.2"/></svg></button></span>
+  <span class="hstat"><button id="sheetOpen" class="gear" aria-label="Cheat sheet"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M9 4.5H7.6A2.6 2.6 0 0 0 5 7.1v11.8a2.6 2.6 0 0 0 2.6 2.6h8.8a2.6 2.6 0 0 0 2.6-2.6V7.1a2.6 2.6 0 0 0-2.6-2.6H15"/><rect x="9" y="2.8" width="6" height="3.6" rx="1.3"/><path d="M8.9 11h.01M8.9 14.5h.01M8.9 18h.01M11.6 11h3.6M11.6 14.5h3.6M11.6 18h2.2"/></svg><span class="hdsl" id="hdSheetName" aria-hidden="true"></span></button><button id="navPro" class="propill" aria-label="Get Pro" hidden><span aria-hidden="true">PRO</span></button><button id="navData" class="gear" aria-label="Settings" hidden><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M19.38 10.19 L21.89 10.51 L21.89 13.49 L19.38 13.81 L18.50 15.94 L20.05 17.93 L17.93 20.05 L15.94 18.50 L13.81 19.38 L13.49 21.89 L10.51 21.89 L10.19 19.38 L8.06 18.50 L6.07 20.05 L3.95 17.93 L5.50 15.94 L4.62 13.81 L2.11 13.49 L2.11 10.51 L4.62 10.19 L5.50 8.06 L3.95 6.07 L6.07 3.95 L8.06 5.50 L10.19 4.62 L10.51 2.11 L13.49 2.11 L13.81 4.62 L15.94 5.50 L17.93 3.95 L20.05 6.07 L18.50 8.06Z"/><circle cx="12" cy="12" r="3.2"/></svg></button></span>
 </header>
 <main>
 <div id="liveBar" hidden></div>
@@ -2679,7 +2722,9 @@
        The restore and storage notices moved to Home, the landing screen (HOME2).
        Rewritten 2026-12-15 (HP4; HOME-POLISH-2026-12-15 P12): #homeLearn is the course map (HOME4), whose road ends on What
        next? and its Guides tile. The Guides row's box (#homeGuides) and renderHomeGuides, which drew it empty since HOME4,
-       went. -->
+       went.
+       Rewritten 2026-12-31 (the Learn round): #homeLearn is the next lesson's card, All lessons and four tiles (learn.js
+       rootHtml); the course map is the window behind All lessons (#tab-road). -->
   <div id="homeLearn"></div>
   <div id="homeHelp"></div>
 </section>
@@ -3075,6 +3120,12 @@
     <div class="sel" id="langPick"></div>
     <p class="mini" style="margin-bottom:0">Every language but English is a machine translation.</p>
   </div>
+  <!-- Appearance (2026-12-31): the language picker's control; app-ui.js draws its three choices (theme.js keeps the one picked). -->
+  <div class="panel">
+    <h3>Appearance</h3>
+    <div class="sel" id="themePick"></div>
+    <p class="mini" style="margin-bottom:0">Automatic follows the phone’s light or dark mode.</p>
+  </div>
   <div class="panel">
     <h3>Getting started</h3>
     <!-- Where you start (HOME-2026-12-15 §4.6.3, HOME4): a fold row over the welcome's answer, which opens "Have you played
@@ -3126,7 +3177,7 @@
     <p class="prognote"><b>What the answers in Practice are.</b> Good practice answers, not perfect ones; close calls are marked close.</p>
     <div class="pt dfold" id="aboutRow"></div>
     <div id="aboutHow" hidden>
-      <p class="prognote">Technically: preflop at 50 and 100 big blinds comes from the app’s own small solve (six players, no rake, the flop valued rather than played out); preflop push/fold comes from an approximate-Nash solve, and the other preflop spots from tested ranges; postflop is a heuristic engine calibrated by simulation. All are checked against brute-force equity, and spots near a decision boundary are shown as close rather than right or wrong. It’s a practice tool, not a full postflop solver. If a spot really matters, check it in one.</p>
+      <p class="prognote">Technically: preflop from 20 to 100 big blinds comes from the app’s own solver (six players, every hand played to the river, no rake), and so does all-in or fold at 8 to 15; pots with limpers or several callers use tested ranges; postflop is a heuristic engine calibrated by simulation. All are checked against brute-force equity, and spots near a decision boundary are shown as close rather than right or wrong. It’s a practice tool, not a full postflop solver. If a spot really matters, check it in one.</p>
     </div>
     <div id="proRow" hidden>
       <button class="btn ghost" id="restorePurchase">Restore purchases</button>
@@ -3451,8 +3502,12 @@
      Three pushed windows the new modules draw (design/reimagine-2026-12/SPEC.md §4): every unit
      (learn.js), the cheat sheet (sheet.js, opened from the header on every screen) and the lesson
      player (learn.js), which draws its own top bar and hides the tab bar while it shows (body.lesson). -->
+<section id="tab-road" hidden>
+  <div class="pushhd"><button class="back" id="roadBack">‹ Learn</button><h2>Lessons</h2><span></span></div>
+  <div id="roadBody"></div>
+</section>
 <section id="tab-path" hidden>
-  <div class="pushhd"><button class="back" id="pathBack">‹ Learn</button><h2></h2><span></span></div>
+  <div class="pushhd"><button class="back" id="pathBack">‹ Lessons</button><h2></h2><span></span></div>
   <div id="pathBody"></div>
 </section>
 <section id="tab-sheet" hidden>

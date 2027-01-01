@@ -1,5 +1,5 @@
-const CACHE = 'pokerlog-v174';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './i18n.js', './storage.js',
+const CACHE = 'pokerlog-v178';
+const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './theme.js', './i18n.js', './storage.js',
   './playbook.html', './horse.html', './howto.html', './privacy.html', './guide.js',
   // The Library's guides (LAUNCH_PLAN §8): Poker basics and four free guides, nine Pro chapters, one shared stylesheet.
   './learn.css', './learn-basics.html', './learn-position.html', './learn-hands.html', './learn-pot-odds.html', './learn-leaks.html',
